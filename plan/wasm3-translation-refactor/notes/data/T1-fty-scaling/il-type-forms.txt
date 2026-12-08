@@ -1,0 +1,23 @@
+191 types
+   19 atom-free-case
+   55 case-with-prems
+   65 deftyp:alias
+   17 deftyp:struct
+  127 deftyp:variant
+   49 inst-with-args
+   83 iter:list
+    1 iter:list-of-iter:opt
+   23 iter:opt
+    1 iter:opt-of-iter:list
+   12 multi-inst
+   31 parameterized
+    2 prim:int
+   14 prim:nat
+    2 prim:text
+   69 var-with-args
+case-with-prems : ['bit.%', 'bshape.%', 'byte.%', 'char.%', 'cvtop__.DEMOTE', 'cvtop__.EXTEND', 'cvtop__.PROMOTE', 'cvtop__.REINTERPRET', 'cvtop__.WRAP', 'dim.%', 'fNmag.NAN', 'fNmag.NORM', 'fNmag.SUBNORM', 'instr.VEXTRACT_LANE', 'instr.VNARROW', 'instr.VSHUFFLE', 'ishape.%', 'list.%', 'loadop_.%_%', 'name.%', 'relaxed2.%', 'relaxed4.%', 'sN.%', 'shape.%X%', 'storeop_.%', 'sz.%', 'uN.%', 'unop_.EXTEND', 'vbinop_.ADD_SAT', 'vbinop_.AVGRU', 'vbinop_.MAX', 'vbinop_.MIN', 'vbinop_.MUL', 'vbinop_.Q15MULR_SATS', 'vbinop_.RELAXED_Q15MULRS', 'vbinop_.SUB_SAT', 'vcvtop__.CONVERT', 'vcvtop__.DEMOTE', 'vcvtop__.EXTEND', 'vcvtop__.PROMOTELOW']
+atom-free-case : ['bit', 'bshape', 'byte', 'char', 'dim', 'fieldtype', 'globaltype', 'ishape', 'list', 'localtype', 'name', 'nonfuncs', 'relaxed2', 'relaxed4', 'sN', 'storeop_', 'sz', 'tabletype', 'uN']
+parameterized : ["binop_['exp'] insts=2", "cvtop__['exp', 'exp'] insts=4", "fN['exp'] insts=1", "fNmag['exp'] insts=1", "iN['exp'] insts=1", "lane_['exp'] insts=3", "list['typ'] insts=1", "lit_['exp'] insts=3", "loadop_['exp'] insts=1", "num_['exp'] insts=2", "pack_['exp'] insts=1", "relop_['exp'] insts=2", "sN['exp'] insts=1", "storeop_['exp'] insts=1", "testop_['exp'] insts=1", "uN['exp'] insts=1", "unop_['exp'] insts=2", "vN['exp'] insts=1", "vbinop_['exp'] insts=2", "vcvtop__['exp', 'exp'] insts=4", "vec_['exp'] insts=1", "vextbinop__['exp', 'exp'] insts=1", "vextternop__['exp', 'exp'] insts=1", "vextunop__['exp', 'exp'] insts=1", "vloadop_['exp'] insts=1", "vrelop_['exp'] insts=2", "vshiftop_['exp'] insts=1", "vswizzlop_['exp'] insts=1", "vternop_['exp'] insts=2", "vtestop_['exp'] insts=1", "vunop_['exp'] insts=2"]
+var-with-args : ['comptype:list', 'f32:fN', 'f64:fN', 'fN:fNmag', 'fieldval:iN', 'fieldval:num_', 'fieldval:vec_', 'i128:iN', 'i32:iN', 'i64:iN', 'iN:uN', 'instr:binop_', 'instr:cvtop__', 'instr:list', 'instr:loadop_', 'instr:num_', 'instr:relop_', 'instr:storeop_', 'instr:testop_', 'instr:unop_', 'instr:vbinop_', 'instr:vcvtop__', 'instr:vec_', 'instr:vextbinop__', 'instr:vextternop__', 'instr:vextunop__', 'instr:vloadop_', 'instr:vrelop_', 'instr:vshiftop_', 'instr:vswizzlop_', 'instr:vternop_', 'instr:vtestop_', 'instr:vunop_', 'lane_:iN', 'lane_:num_', 'lane_:pack_', 'lit_:num_', 'lit_:pack_', 'lit_:vec_', 'module:list']
+iter:list-of-iter:opt : ['frame']
+iter:opt-of-iter:list : ['instr']

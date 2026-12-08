@@ -121,8 +121,7 @@ does will pay these 21 minutes.
 ## Open questions
 
 - Whether to restructure the engine's books for parallelism, or speed up the
-  five theorems (4). The engine is the engine plan's code, outside this plan's
-  items. A user decision.
+  five theorems (4). Decided by the user (2026-12-08): noted and left as is.
 - From T0-master, still open: why small books certify about 1.6 s slower under
   master, and the SBCL crash on `call_indirect`.
 

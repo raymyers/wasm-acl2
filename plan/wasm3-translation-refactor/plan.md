@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T1 next** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: stopped at T1 for a user decision** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -41,14 +41,28 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action**: T1, the FTY generator prototype.
+- **Next action: user decision (T1 scaling)**. FTY types for `instr`
+  certify, but their cost grows about as n^2.3 in the number of cases:
+  `deftypes` 2.7 s at 29 of the 116 cases, 11.6 s at 58, 26.6 s at 87,
+  64.6 s at all 116 ([T1-fty-scaling](notes/T1-fty-scaling.md) §5). T1 says
+  to stop when growth is worse than linear. The options, in the note: accept
+  about 65 s and go on; split `instr` into family `deftagsum`s joined by a
+  `deftranssum` (same data) and measure that; or use FTY only for the smaller
+  types.
+- **The FTY prototype** (`translate/idiom/fty/`, not in a gate): a generator
+  (`gen/`, run from `translate/` with `acl2 < idiom/fty/gen/run.lsp`) that
+  writes `instr`'s `deftypes` and wrapper fixtypes for the 40 types it refers
+  to. It uses the translator's names and its compiler (`crec`, `cprems`) for
+  the 22 fields FTY cannot type (`num_(numtype)`, …) and the case premises,
+  as `:require`; each of those 25 cases gets a witness found by running the
+  generated recognizer. Generated recognizers are called through `ec-call`
+  (FTY needs guard-verified functions; some are not). The equality theorems
+  are not started. `il2acl2/emit.lisp` exposes phase 1's forms and context
+  as `phase1-prep`; the 1.0 and 3.0 outputs are byte-identical.
 - **Engine gate time** (T0-switch §4): `make -C engine check` takes 21 min,
-  nearly all of it one serial chain of books; five theorems take 811 s. Every change
-  to the 3.0 output pays it (T3). **User decision** (open, not blocking T1):
-  whether to restructure the engine's books so the chain runs in parallel
-  (`fast/memory` waits for `fast/frame` but needs only its definitions), or
-  speed up the five proofs, or leave it. The engine belongs to the engine
-  plan.
+  nearly all of it one serial chain of books; five theorems take 811 s. Every
+  change to the 3.0 output pays it (T3). Decided by the user (2026-12-08):
+  noted and left as is; no restructuring or proof tuning in this plan.
 - Open observations from T0, not blockers: why small books are slower under
   master, and one SBCL crash under master on `call_indirect`, a spec-test
   script no gate runs (T0-master §4, §6).
@@ -88,13 +102,20 @@
 
 ### T1. FTY types for the syntax, generated from the IL
 
-- [ ] A script that generates `fty::deftypes`/`deftagsum` with `:layout :list`
+- [x] A script that generates `fty::deftypes`/`deftagsum` with `:layout :list`
   from the IL's syntax definitions. It's a prototype of what `il2acl2` will
-  emit.
-- [ ] Measure scaling before covering everything. Certify `instr` (hundreds
+  emit. Done 2026-12-08 for the group `instr` ([T1-fty-scaling](notes/T1-fty-scaling.md)):
+  `translate/idiom/fty/gen`; the types `instr` refers to are wrappers around
+  their generated recognizers, not yet FTY types of their own.
+- [x] Measure scaling before covering everything. Certify `instr` (hundreds
   of constructors, recursive through blocks) at 1/4, 1/2 and all of its
   constructors, and record the times. Stop and report if growth is worse
-  than linear.
+  than linear. Done 2026-12-08 ([T1-fty-scaling](notes/T1-fty-scaling.md)):
+  `instr` has 116 cases; `deftypes` takes 2.7, 11.6, 26.6 and 64.6 s at 29,
+  58, 87 and 116, about n^2.3: worse than linear, so stopped.
+- [ ] **User decision**: how to go on after the scaling result: accept about 65 s,
+  split `instr` with a `deftranssum` and measure, or use FTY only for the
+  smaller types (T1-fty-scaling, "Decision for the user").
 - [ ] Map each IL type form to FTY, or record that it doesn't fit:
   - variants;
   - records (contexts, frames);

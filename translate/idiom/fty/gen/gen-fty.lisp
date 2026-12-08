@@ -1,0 +1,607 @@
+; Prototype (plan/wasm3-translation-refactor T1): FTY types with :layout :list
+; for the syntax definitions of the IL, a sketch of what il2acl2 could emit.
+;
+; For a recursive group (instr), one FTY::DEFTYPES: a DEFTAGSUM per variant
+; and a DEFLIST per list of a member. A case's fields are typed when their IL
+; type is a type name, or a list or option of one; any other field (a type
+; with arguments, such as num_(numtype)) is left untyped and checked, with
+; the case's premises, by a :REQUIRE that the translator's own compiler
+; (CREC, CPREMS) writes. A case with a :REQUIRE gets one witness, a value of
+; the case found here by running the generated recognizer, and every field's
+; :REQFIX falls back to the witness's field.
+;
+; The types the group refers to are wrapped as FTY fixtypes around their
+; generated recognizers (LEAF), with a witness found the same way.
+;
+; Symbols: names this prototype defines are in package W3F (written to
+; package.lsp, ACL2's exports minus the names defined here); generated
+; functions keep their W3T names.
+(in-package "IL2ACL2")
+(include-book "../../../il2acl2/emit")
+(program)
+(set-state-ok t)
+
+(defun fsym (name) (cons :%fty-sym name))          ; a W3F name
+(defun ftysym (name) (intern$ name "FTY")) ; FTY's macros, at run time
+(defun fsym-p (x) (and (consp x) (eq (car x) :%fty-sym)))
+
+; --- Setup: the forms and compilation context of phase 1 -----------------
+
+(defun fty-setup (target state)
+  ;; (mv erp forms cx state)
+  (mv-let (rt-files rt-book state) (rt-files-for (tgt :version target) state)
+    (declare (ignore rt-book))
+    (mv-let (erp rt-names state) (rt-defined-names rt-files nil state)
+      (if erp (mv erp nil nil state)
+        (mv-let (erp forms hints state) (read-il (tgt :il target) state)
+          (if erp (mv erp nil nil state)
+            (mv-let (erp cfg state) (read-il-file (tgt :config target) state)
+              (if erp (mv erp nil nil state)
+                (let ((prep (phase1-prep forms hints (car cfg) rt-names)))
+                  (mv nil (first prep) (third prep) state))))))))))
+
+(defun typ-form (id cx) (cdr (assoc-equal id (cx-get :typ-defs cx))))
+
+; The ACL2 name of a type without the -P: "instr" -> "INSTR".
+(defun typ-base (id cx)
+  (let ((p (tbl-name :typ id cx)))
+    (subseq p 0 (- (length p) 2))))
+
+; --- Candidate values, for witnesses -------------------------------------
+
+(defun take-n (n l) (if (or (zp n) (endp l)) nil (cons (car l) (take-n (1- n) (cdr l)))))
+
+(defun singletons (l) (if (endp l) nil (cons (list (car l)) (singletons (cdr l)))))
+
+(defun cons-each (x ls) (if (endp ls) nil (cons (cons x (car ls)) (cons-each x (cdr ls)))))
+
+; All tuples with one element from each list, the first CAP of them,
+; varying the last position fastest.
+(defun product1 (xs rest cap)
+  (if (or (endp xs) (zp cap)) nil
+    (let ((here (take-n cap (cons-each (car xs) rest))))
+      (append here (product1 (cdr xs) rest (- cap (len here)))))))
+
+(defun product (lists cap)
+  (if (endp lists) (list nil)
+    (product1 (car lists) (product (cdr lists) cap) cap)))
+
+(defun struct-value (fs vals)
+  (if (endp fs) nil
+    (cons (cons (tag-kw (second (car fs))) (car vals)) (struct-value (cdr fs) (cdr vals)))))
+
+(defun cands-struct (fs tuples)
+  (if (endp tuples) nil
+    (cons (cons :%rec (struct-value fs (car tuples))) (cands-struct fs (cdr tuples)))))
+
+;  Candidates per type: products are cut at *PRODUCT-CAP* before a type's
+;  generated recognizer filters them (a type without parameters), and at
+;  *CAND-CAP* after. MEMO: alist type id -> its candidates.
+(defconst *cand-cap* 12)
+(defconst *product-cap* 400)
+
+(defun w3t-sym (name) (intern$ name "W3T"))
+
+(defun filter-accepted (pred vals state)
+  (if (endp vals) (mv nil state)
+    (mv-let (erp r state)
+      (trans-eval (list pred (list 'quote (car vals))) 'gen-fty state t)
+      (mv-let (rest state) (filter-accepted pred (cdr vals) state)
+        (mv (if (and (not erp) (cdr r)) (cons (car vals) rest) rest) state)))))
+
+(defun typ-has-params (id cx)
+  (mv-let (ps more) (def-parts (typ-form id cx))
+    (declare (ignore more))
+    (consp ps)))
+
+(mutual-recursion
+ (defun cands (ty d memo cx state)
+   ;; (mv vals memo state)
+   (cond ((atom-is ty "BOOL") (mv '(nil t) memo state))
+         ((atom-is ty "NAT") (mv '(0 1 2 4 8 16 32 64) memo state))
+         ((atom-is ty "INT") (mv '(0 1) memo state))
+         ((atom-is ty "RAT") (mv '(0) memo state))
+         ((atom-is ty "TEXT") (mv '("") memo state))
+         ((is ty "VAR")
+          (if (or (member-equal (second ty) (cx-get :tparams cx))
+                  (null (typ-form (second ty) cx)))      ; a type parameter
+              (mv '(0) memo state)
+            (cands-typ (second ty) d memo cx state)))
+         ((is ty "TUP")
+          (mv-let (ls memo state) (cands-binds (cdr ty) d memo cx state)
+            (mv (product ls *product-cap*) memo state)))
+         ((nodep ty "ITER" 2)
+          (if (zp d) (mv (list nil) memo state)
+            (mv-let (ec memo state) (cands (second ty) (1- d) memo cx state)
+              (let ((ec (take-n 3 ec)) (it (third ty)))
+                (mv (cond ((atom-is it "LIST1") (singletons ec))
+                          ((atom-is it "OPT") (cons nil (singletons ec)))
+                          ((atom-is it "LIST")    ; lengths a premise may ask for (16 lanes)
+                           (append (cons nil (singletons ec))
+                                   (and (consp ec)
+                                        (list (make-list 2 :initial-element (car ec))
+                                              (make-list 4 :initial-element (car ec))
+                                              (make-list 8 :initial-element (car ec))
+                                              (make-list 16 :initial-element (car ec))))))
+                          (t (list nil)))
+                    memo state)))))
+         (t (mv nil memo state))))
+ (defun cands-binds (bs d memo cx state)
+   (if (endp bs) (mv nil memo state)
+     (mv-let (v memo state) (cands (third (car bs)) d memo cx state)
+       (mv-let (rest memo state) (cands-binds (cdr bs) d memo cx state)
+         (mv (cons v rest) memo state)))))
+ (defun cands-typ (id d memo cx state)
+   (let ((hit (assoc-equal id memo)))
+     (cond (hit (mv (cdr hit) memo state))
+           ((zp d) (mv nil memo state))
+           (t (mv-let (vs memo state) (cands-insts (cddr (typ-form id cx)) (1- d) memo cx state)
+                (mv-let (vs state)
+                  (if (typ-has-params id cx) (mv vs state)
+                    (filter-accepted (w3t-sym (tbl-name :typ id cx)) vs state))
+                  (let ((vs (take-n *cand-cap* vs)))
+                    (mv vs (acons id vs memo) state))))))))
+ (defun cands-insts (xs d memo cx state)
+   (cond ((endp xs) (mv nil memo state))
+         ((is (car xs) "INST")
+          (mv-let (v memo state) (cands-deftyp (car (last (car xs))) d memo cx state)
+            (mv-let (rest memo state) (cands-insts (cdr xs) d memo cx state)
+              (mv (append v rest) memo state))))
+         (t (cands-insts (cdr xs) d memo cx state))))
+ (defun cands-deftyp (dt d memo cx state)
+   (cond ((nodep dt "ALIAS" 1) (cands (second dt) (1+ d) memo cx state)) ; an alias costs no depth
+         ((is dt "STRUCT")
+          (mv-let (ls memo state) (cands-fields (cdr dt) d memo cx state)
+            (mv (cands-struct (cdr dt) (product ls *product-cap*)) memo state)))
+         ((is dt "VARIANT") (cands-cases (cdr dt) d memo cx state))
+         (t (mv nil memo state))))
+ (defun cands-fields (fs d memo cx state)
+   (if (endp fs) (mv nil memo state)
+     (mv-let (v memo state) (cands (third (car fs)) d memo cx state)
+       (mv-let (rest memo state) (cands-fields (cdr fs) d memo cx state)
+         (mv (cons v rest) memo state)))))
+ (defun cands-cases (cs d memo cx state)
+   (if (endp cs) (mv nil memo state)
+     (let* ((c (car cs)) (m (second c)) (ty (third c)))
+       (mv-let (comps memo state)
+         (if (is ty "TUP")
+             (mv-let (ls memo state) (cands-binds (cdr ty) d memo cx state)
+               (mv (product ls *product-cap*) memo state))
+           (mv-let (vs memo state) (cands ty d memo cx state)
+             (mv (singletons vs) memo state)))
+         (mv-let (rest memo state) (cands-cases (cdr cs) d memo cx state)
+           (mv (append (if (atom-free-p m) (strip-cars comps) (cons-each (tag-kw m) comps)) rest)
+               memo state)))))))
+
+; The first candidate the generated predicate accepts: (mv found value state).
+(defun first-accepted (pred args vals state)
+  (if (endp vals) (mv nil nil state)
+    (mv-let (erp r state)
+      (trans-eval (list* pred (list 'quote (car vals)) args) 'gen-fty state t)
+      (if (and (not erp) (cdr r))
+          (mv t (car vals) state)
+        (first-accepted pred args (cdr vals) state)))))
+
+
+
+; --- Field types ---------------------------------------------------------
+
+(defun var-noargs-p (ty cx)
+  (and (is ty "VAR") (true-listp ty) (= (len ty) 2) (stringp (second ty))
+       (not (member-equal (second ty) (cx-get :tparams cx)))))
+
+; The FTY type of a field: (:typ id) (:list id) (:opt id) (:list-opt id),
+; or nil for a field left untyped and checked by :REQUIRE.
+(defun fmap (ty grp cx)
+  (cond ((var-noargs-p ty cx) (list :typ (second ty)))
+        ((and (nodep ty "ITER" 2) (var-noargs-p (second ty) cx))
+         (cond ((atom-is (third ty) "LIST") (list :list (second (second ty))))
+               ((and (atom-is (third ty) "OPT") (not (member-equal (second (second ty)) grp)))
+                (list :opt (second (second ty))))
+               (t nil)))
+        ((and (nodep ty "ITER" 2) (atom-is (third ty) "OPT")
+              (nodep (second ty) "ITER" 2) (atom-is (third (second ty)) "LIST")
+              (var-noargs-p (second (second ty)) cx)
+              (not (member-equal (second (second (second ty))) grp)))
+         (list :list-opt (second (second (second ty)))))
+        (t nil)))
+
+(defun spec-name (spec cx)
+  (let ((b (typ-base (second spec) cx)))
+    (case (car spec)
+      (:typ b)
+      (:list (concatenate 'string b "-LIST"))
+      (:opt (concatenate 'string b "-OPT"))
+      (t (concatenate 'string b "-LIST-OPT")))))
+
+; A field name for a component bound to "_".
+(defun anon-base (ty)
+  (cond ((and (is ty "VAR") (stringp (second ty))) (second ty))
+        ((nodep ty "ITER" 2)
+         (concatenate 'string (anon-base (second ty))
+                      (cond ((atom-is (third ty) "OPT") "?") (t "*"))))
+        (t "field")))
+
+; Field names, unique within the case: (name-string ...).
+(defun uniq-name (s used n)
+  (let ((c (if (= n 1) s (concatenate 'string s "-" (nat-str n)))))
+    (if (member-equal c used) (uniq-name s used (1+ n)) c)))
+
+; --- One case ----------------------------------------------------------
+;
+; A field: (sym spec ilname ty), sym the field's variable (a translator
+; variable symbol, so that the compiled :REQUIRE refers to it).
+
+(defun case-binds (c)
+  (let ((ty (third c)))
+    (if (and (is ty "TUP") (true-listp ty)) (cdr ty) (list (list 'bind "_" ty)))))
+
+(defun case-fields (bs grp used cx)
+  (if (endp bs) nil
+    (let* ((name (second (car bs))) (ty (third (car bs)))
+           (base (if (equal name "_") (base-name (anon-base ty) nil) (cdr (var-sym name cx))))
+           (u (uniq-name base used 1)))
+      (cons (list (gsym u) (fmap ty grp cx) name ty)
+            (case-fields (cdr bs) grp (cons u used) cx)))))
+
+(defun fields-env (fs env)
+  (if (endp fs) env
+    (fields-env (cdr fs) (if (equal (third (car fs)) "_") env
+                           (acons (third (car fs)) (first (car fs)) env)))))
+
+; Tests for the untyped fields.
+(defun dep-tests (fs env cx)
+  (cond ((endp fs) (mv nil cx))
+        ((second (car fs)) (dep-tests (cdr fs) env cx))
+        (t (mv-let (c cx) (crec (fourth (car fs)) (first (car fs)) env cx)
+             (mv-let (rest cx) (dep-tests (cdr fs) env cx)
+               (mv (cons (list :test c) rest) cx))))))
+
+; (mv require cx): the term, or t.
+(defun case-require (c fs cx)
+  (let ((env (fields-env fs nil)))
+    (mv-let (tests cx) (dep-tests fs env cx)
+      (mv-let (psteps env2 cx) (cprems (case-prems c) env cx)
+        (declare (ignore env2))
+        (mv (build-steps (append tests psteps) t) cx)))))
+
+(defun field-cands (fs cx state)
+  ;; candidate values per field; a field of a named type keeps only values
+  ;; its generated recognizer accepts
+  (if (endp fs) (mv nil state)
+    (mv-let (vs memo state) (cands (fourth (car fs)) 4 nil cx state)
+      (declare (ignore memo))
+      (mv-let (rest state) (field-cands (cdr fs) cx state)
+        (mv (cons vs rest) state)))))
+
+;  FTY verifies the guards of the functions it defines, and some generated
+;  recognizers are not guard-verified: every call to a function other than a
+;  primitive with guard T goes through EC-CALL (logically the identity).
+;  Arithmetic macros become their functions first (EC-CALL takes a function).
+(defun binary-chain (fn args)
+  (if (endp (cdr args)) (car args) (list fn (car args) (binary-chain fn (cdr args)))))
+
+(defun unmacro (x)
+  ;; one level: (* a b c) -> (binary-* a (binary-* b c)), (<= a b) -> (not (< b a)), ...
+  (case (car x)
+    (* (binary-chain 'binary-* (cdr x)))
+    (+ (binary-chain 'binary-+ (cdr x)))
+    (- (if (endp (cddr x)) (list 'unary-- (cadr x))
+         (list 'binary-+ (cadr x) (list 'unary-- (caddr x)))))
+    (<= (list 'not (list '< (caddr x) (cadr x))))
+    (> (list '< (caddr x) (cadr x)))
+    (>= (list 'not (list '< (cadr x) (caddr x))))
+    (1+ (list 'binary-+ 1 (cadr x)))
+    (1- (list 'binary-+ -1 (cadr x)))
+    (t x)))
+
+(defconst *guard-t-heads*
+  '(and or not if list list* cons equal null consp atom natp integerp rationalp
+    booleanp stringp symbolp eq eql))
+
+(mutual-recursion
+ (defun gsafe (x wrld)
+   ;; (mv term macros-left)
+   (cond ((or (atom x) (gsym-p x) (fsym-p x)) (mv x nil))     ; a variable
+         ((member-eq (car x) '(quote declare)) (mv x nil))
+         ((not (equal (unmacro x) x)) (gsafe (unmacro x) wrld))
+         ((member-eq (car x) *guard-t-heads*)
+          (mv-let (as bad) (gsafe-list (cdr x) wrld) (mv (cons (car x) as) bad)))
+         ((member-eq (car x) '(let let*))
+          (mv-let (bs bad) (gsafe-binds (cadr x) wrld)
+            (mv-let (body bad2) (gsafe-list (cddr x) wrld)
+              (mv (list* (car x) bs body) (append bad bad2)))))
+         (t (mv-let (as bad) (gsafe-list (cdr x) wrld)
+              (mv (list 'ec-call (cons (car x) as))
+                  (if (and (symbolp (car x)) (acl2::getpropc (car x) 'acl2::macro-body nil wrld))
+                      (cons (car x) bad) bad))))))
+ (defun gsafe-list (l wrld)
+   (if (atom l) (mv l nil)
+     (mv-let (a bad) (gsafe (car l) wrld)
+       (mv-let (as bad2) (gsafe-list (cdr l) wrld)
+         (mv (cons a as) (append bad bad2))))))
+ (defun gsafe-binds (bs wrld)
+   (if (atom bs) (mv bs nil)
+     (mv-let (v bad) (gsafe (cadr (car bs)) wrld)
+       (mv-let (rest bad2) (gsafe-binds (cdr bs) wrld)
+         (mv (cons (list (car (car bs)) v) rest) (append bad bad2)))))))
+
+;  (AND a ... T) without the T (FTY makes a rewrite rule per conjunct).
+(mutual-recursion
+ (defun drop-true (x)
+  (cond ((and (consp x) (eq (car x) 'and))
+         (let ((as (remove-equal t (cdr x))))
+           (cond ((endp as) t) ((endp (cdr as)) (drop-true (car as)))
+                 (t (cons 'and (drop-true-list as))))))
+        (t x)))
+ (defun drop-true-list (l) (if (endp l) nil (cons (drop-true (car l)) (drop-true-list (cdr l))))))
+
+(defun fty-field (f req wit cx)
+  ;; (sym [type] [:reqfix (if req sym 'w)])
+  (let* ((sym (first f)) (spec (second f))
+         (ty (and spec (list (fsym (spec-name spec cx))))))
+    (append (list sym) ty
+            (and (not (equal req t))
+                 (list :reqfix (list 'if req sym (list 'quote wit)))))))
+
+(defun fty-fields (fs req wit cx)
+  (if (endp fs) nil
+    (cons (fty-field (car fs) req (car wit) cx) (fty-fields (cdr fs) req (cdr wit) cx))))
+
+; (mv product specs errs cx state) for one case of the group's variant.
+(defun fty-case (c pred grp cx state)
+  (let* ((m (second c))
+         (fs (case-fields (case-binds c) grp nil cx)))
+    (mv-let (req cx) (case-require c fs cx)
+     (mv-let (req macros) (gsafe (drop-true req) (w state))
+      (if macros
+          (mv nil nil (list (list :macro-in-require m macros)) cx state)
+      (if (equal req t)
+          (mv (list (tag-kw m) (fty-fields fs t nil cx)) (strip-cadrs-of fs) nil cx state)
+        (mv-let (fcands state) (field-cands fs cx state)
+          (mv-let (found wit state)
+            (first-accepted pred nil (cons-each (tag-kw m) (product fcands 5000)) state)
+            (if (not found)
+                (mv nil nil (list (list :no-witness m)) cx state)
+              (mv (list (tag-kw m) (fty-fields fs req (cdr wit) cx) :require req)
+                  (strip-cadrs-of fs) nil cx state))))))))))
+
+(defun fty-cases (cs pred grp cx state)
+  (if (endp cs) (mv nil nil nil cx state)
+    (mv-let (p specs errs cx state) (fty-case (car cs) pred grp cx state)
+      (mv-let (ps specs2 errs2 cx state) (fty-cases (cdr cs) pred grp cx state)
+        (mv (if p (cons p ps) ps) (append specs specs2) (append errs errs2) cx state)))))
+
+; --- Leaves: generated recognizers as fixtypes ----------------------------
+
+(defun leaf-specs (specs grp)
+  ;; the field types outside the group, with the element types they need
+  (cond ((endp specs) nil)
+        ((or (null (car specs)) (member-equal (second (car specs)) grp))
+         (leaf-specs (cdr specs) grp))
+        (t (append (case (car (car specs))
+                     (:typ (list (car specs)))
+                     (:list-opt (list (list :typ (second (car specs)))
+                                      (list :list (second (car specs)))
+                                      (car specs)))
+                     (t (list (list :typ (second (car specs))) (car specs))))
+                   (leaf-specs (cdr specs) grp)))))
+
+(defun specs-of-kind (k specs)
+  (cond ((endp specs) nil)
+        ((eq (car (car specs)) k) (cons (car specs) (specs-of-kind k (cdr specs))))
+        (t (specs-of-kind k (cdr specs)))))
+
+(defun wrapper-pred-event (name gen-pred)
+  ;; NAME-P: the generated recognizer, with guard T
+  (let ((x (fsym "X")))
+    (list 'defun (fsym (concatenate 'string name "-P")) (list x)
+          (list 'declare (list 'xargs :guard t))
+          (list 'ec-call (list gen-pred x)))))
+
+(defun fixtype-events (name pred wit)
+  ;; NAME-FIX, its two theorems and DEFFIXTYPE NAME
+  (let ((fix (fsym (concatenate 'string name "-FIX")))
+        (x (fsym "X")))
+    (list (list 'defun fix (list x) (list 'declare (list 'xargs :guard t))
+                (list 'if (list pred x) x (list 'quote wit)))
+          (list 'defthm (fsym (concatenate 'string name "-P-OF-" name "-FIX"))
+                (list pred (list fix x)))
+          (list 'defthm (fsym (concatenate 'string name "-FIX-WHEN-" name "-P"))
+                (list 'implies (list pred x) (list 'equal (list fix x) x)))
+          (list (ftysym "DEFFIXTYPE") (fsym name) :pred pred :fix fix
+                :equiv (fsym (concatenate 'string name "-EQUIV")) :define t))))
+
+(defun leaf-typ-events (specs cx state)
+  ;; (mv events errs state)
+  (if (endp specs) (mv nil nil state)
+    (let* ((id (second (car specs)))
+           (pred (w3t-sym (tbl-name :typ id cx))))
+      (mv-let (vs memo state) (cands-typ id 5 nil cx state)
+       (declare (ignore memo))
+      (mv-let (found wit state)
+        (first-accepted pred nil vs state)
+        (mv-let (evs errs state) (leaf-typ-events (cdr specs) cx state)
+          (if found
+              (let ((name (typ-base id cx)))
+                (mv (append (list (wrapper-pred-event name pred)
+                                  (list 'in-theory (list 'disable (fsym (concatenate 'string name "-P")))))
+                            (fixtype-events name (fsym (concatenate 'string name "-P")) wit)
+                            evs)
+                    errs state))
+            (mv evs (cons (list :no-leaf-witness id) errs) state))))))))
+
+(defun leaf-list-events (specs cx)
+  (if (endp specs) nil
+    (cons (list (ftysym "DEFLIST") (fsym (spec-name (car specs) cx))
+                :elt-type (fsym (typ-base (second (car specs)) cx)) :true-listp t)
+          (leaf-list-events (cdr specs) cx))))
+
+(defun leaf-opt-events (specs cx)
+  ;; an option x? is nil or (v)
+  (if (endp specs) nil
+    (let* ((name (spec-name (car specs) cx))
+           (elt (fsym (concatenate 'string (typ-base (second (car specs)) cx)
+                                   (if (eq (car (car specs)) :opt) "-P" "-LIST-P"))))
+           (pred (fsym (concatenate 'string name "-P")))
+           (x (fsym "X")))
+      (append (list (list 'defun pred (list x) (list 'declare (list 'xargs :guard t))
+                          (list 'or (list 'null x)
+                                (list 'and (list 'consp x) (list 'null (list 'cdr x))
+                                      (list elt (list 'car x))))))
+              (fixtype-events name pred nil)
+              (leaf-opt-events (cdr specs) cx)))))
+
+; --- The group ---------------------------------------------------------
+
+; The cases of a one-instance variant type.
+(defun variant-cases (id cx)
+  (let* ((x (typ-form id cx)) (inst (car (last x))) (dt (car (last inst))))
+    (and (is dt "VARIANT") (cdr dt))))
+
+; (mv deftypes leaf-events errs cx state) for the group GRP, a list of type
+; ids each a one-instance variant, with the first K cases of each.
+(defun fty-group-1 (ids k grp cx state)
+  (if (endp ids) (mv nil nil nil cx state)
+    (let* ((id (car ids))
+           (pred (w3t-sym (tbl-name :typ id cx)))
+           (cs (take-n k (variant-cases id cx))))
+      (mv-let (ps specs errs cx state) (fty-cases cs pred grp cx state)
+        (mv-let (sums specs2 errs2 cx state) (fty-group-1 (cdr ids) k grp cx state)
+          (mv (cons (list* (ftysym "DEFTAGSUM") (fsym (typ-base id cx)) :layout :list ps) sums)
+              (append specs specs2) (append errs errs2) cx state))))))
+
+(defun group-lists (specs grp cx)
+  ;; the lists of group members the cases use, once each
+  (cond ((endp specs) nil)
+        ((and (eq (car (car specs)) :list) (member-equal (second (car specs)) grp))
+         (cons (list (ftysym "DEFLIST") (fsym (spec-name (car specs) cx))
+                     :elt-type (fsym (typ-base (second (car specs)) cx)) :true-listp t)
+               (group-lists (remove-equal (car specs) (cdr specs)) grp cx)))
+        (t (group-lists (cdr specs) grp cx))))
+
+(defun fty-group (ids k cx state)
+  ;; (mv leaf-events deftypes-event aux-events errs state)
+  (let* ((cx (cx-put :fn (concatenate 'string (typ-base (car ids) cx) "-FTY") cx))
+         (cx (cx-put :aux nil (cx-put :n 0 (cx-put :tparams nil cx)))))
+    (mv-let (sums specs errs cx state) (fty-group-1 ids k ids cx state)
+      (let* ((leaves (remove-duplicates-equal (leaf-specs specs ids)))
+             (lists (group-lists specs ids cx)))
+        (mv-let (tevs lerrs state) (leaf-typ-events (specs-of-kind :typ leaves) cx state)
+          (mv (append tevs
+                      (leaf-list-events (specs-of-kind :list leaves) cx)
+                      (leaf-opt-events (append (specs-of-kind :opt leaves)
+                                               (specs-of-kind :list-opt leaves)) cx))
+              (list* (ftysym "DEFTYPES") (fsym (concatenate 'string (typ-base (car ids) cx) "-TYPES"))
+                     (append sums lists))
+              (reverse (cx-get :aux cx))
+              (append errs lerrs (cx-get :errs cx))
+              state))))))
+
+; --- Symbols -----------------------------------------------------------
+
+(defun fty-names (x fnames acc)
+  ;; every W3F name: fsyms, and translator symbols that are not functions
+  (cond ((fsym-p x) (if (member-equal (cdr x) acc) acc (cons (cdr x) acc)))
+        ((gsym-p x) (if (or (member-equal (cdr x) fnames) (member-equal (cdr x) acc)) acc
+                      (cons (cdr x) acc)))
+        ((consp x) (fty-names (cdr x) fnames (fty-names (car x) fnames acc)))
+        (t acc)))
+
+(defun fty-convert (x fnames)
+  (cond ((fsym-p x) (intern$ (cdr x) "W3F"))
+        ((gsym-p x) (intern$ (cdr x) (if (member-equal (cdr x) fnames) "W3T" "W3F")))
+        ((consp x) (cons (fty-convert (car x) fnames) (fty-convert (cdr x) fnames)))
+        (t x)))
+
+(defun prefix-of-any (s bases)
+  (and (consp bases)
+       (or (let ((b (concatenate 'string (car bases) "-")))
+             (and (<= (length b) (length s)) (equal (subseq s 0 (length b)) b)))
+           (prefix-of-any s (cdr bases)))))
+
+(defun excluded-exports (exports names bases)
+  ;; ACL2 exports whose name the prototype defines, or one FTY may derive
+  ;; from a type name (NAME-P, NAME-FIX, ...)
+  (cond ((endp exports) nil)
+        ((let ((s (symbol-name (car exports))))
+           (or (member-equal s names) (member-equal s bases) (prefix-of-any s bases)))
+         (cons (car exports) (excluded-exports (cdr exports) names bases)))
+        (t (excluded-exports (cdr exports) names bases))))
+
+(defun fty-type-names (evs)
+  ;; the names of the FTY types and fixtypes defined by EVS
+  (cond ((atom evs) nil)
+        ((and (consp (car evs))
+              (symbolp (car (car evs)))
+              (member-equal (symbol-name (car (car evs))) '("DEFTAGSUM" "DEFLIST" "DEFFIXTYPE")))
+         (cons (cdr (second (car evs))) (fty-type-names (cdr evs))))
+        ((and (consp (car evs)) (eq (car (car evs)) (ftysym "DEFTYPES")))
+         (append (fty-type-names (cddr (car evs))) (fty-type-names (cdr evs))))
+        (t (fty-type-names (cdr evs)))))
+
+(defun fty-runs (ids ks cx state)
+  ;; (mv runs errs state), a run (k leaf-events deftypes aux)
+  (if (endp ks) (mv nil nil state)
+    (mv-let (leaves dt aux errs state) (fty-group ids (car ks) cx state)
+      (mv-let (runs errs2 state) (fty-runs ids (cdr ks) cx state)
+        (mv (cons (list (car ks) leaves dt aux) runs) (append errs errs2) state)))))
+
+; Phase 1 (package IL2ACL2): compute, store in state global FTY-GEN, write
+; OUTDIR/package.lsp. IDS: the group; KS: the numbers of cases per run.
+(defun fty-phase1 (target ids ks outdir state)
+  (mv-let (erp forms cx state) (fty-setup target state)
+    (declare (ignore forms))
+    (if erp (mv erp state)
+      (mv-let (runs errs state) (fty-runs ids ks cx state)
+        (if errs (mv (msg "gen-fty: ~x0" errs) state)
+          (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx))) (cx-get :rt-names cx)))
+                 (all (strip-cdrs runs))
+                 (names (fty-names all fnames nil))
+                 (bases (fty-type-names (append (second (car (last runs)))
+                                                (list (third (car (last runs))))))))
+            (let ((state (f-put-global 'fty-gen (list :runs runs :fnames fnames :outdir outdir) state)))
+              (write-file (concatenate 'string outdir "package.lsp")
+                          (list "; GENERATED by translate/idiom/fty/gen -- do not edit."
+                                "; W3F: the FTY prototype's names (plan/wasm3-translation-refactor T1)."
+                                "(in-package \"ACL2\")")
+                          (list (list 'defpkg "W3F"
+                                      (list 'set-difference-eq '*acl2-exports*
+                                            (list 'quote (acl2::merge-sort-symbol<
+                                                          (excluded-exports *acl2-exports* names bases))))))
+                          state))))))))
+
+(defconst *fty-header*
+  '("; GENERATED by translate/idiom/fty/gen from translate/il/wasm-3.0.il.sexp -- do"
+    "; not edit. Prototype of FTY types for the IL's syntax (plan/wasm3-translation-refactor T1)."
+    ""
+    "(in-package \"W3F\")"
+    ""))
+
+(defun fty-write-runs (runs fnames outdir state)
+  (if (endp runs) (mv nil state)
+    (let* ((r (car runs)) (k (first r)))
+      (mv-let (erp state)
+        (write-file (concatenate 'string outdir "instr-" (nat-str k) ".lisp")
+                    (append *fty-header*
+                            (list (concatenate 'string "; The first " (nat-str k) " cases of instr.")
+                                  "(include-book \"leaves\")" ""))
+                    (fty-convert (append (fourth r) (list (third r))) fnames)
+                    state)
+        (if erp (mv erp state) (fty-write-runs (cdr runs) fnames outdir state))))))
+
+; Phase 2 (current package W3F): write leaves.lisp (from the last run, the
+; largest) and instr-K.lisp per run.
+(defun fty-phase2 (state)
+  (let* ((g (@ fty-gen)) (runs (cadr (member :runs g)))
+         (fnames (cadr (member :fnames g))) (outdir (cadr (member :outdir g))))
+    (mv-let (erp state)
+      (write-file (concatenate 'string outdir "leaves.lisp")
+                  (append *fty-header*
+                          (list "; The types instr refers to, as fixtypes around their generated recognizers."
+                                "(include-book \"../../gen/wasm-3.0/wasm3\")"
+                                "(include-book \"centaur/fty/top\" :dir :system)"
+                                ""))
+                  (fty-convert (second (car (last runs))) fnames)
+                  state)
+      (if erp (mv erp state) (fty-write-runs runs fnames outdir state)))))
