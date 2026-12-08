@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: waiting for a user decision (T2, rule style)** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: in progress, T3 (generator) next** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -41,13 +41,14 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T2, user decision on the rule style** (`case-match`, FTY
-  accessors, or a mix by rule kind), from the side-by-side in
-  [T2-fty-rules](notes/T2-fty-rules.md) ("For the decision"). In short:
-  `case-match` heads are shorter and prove equal to the generated code by
-  expansion; FTY style gives guards and typed fields but longer heads (two
-  levels with families), and its equality with the generated code is tested,
-  not proved, beyond flat heads.
+- **Next action: T3, emit the chosen style from `il2acl2`** behind a
+  switch, next to today's output. T2 is decided (2026-12-08): the mix of
+  `case-match` heads and FTY accessors ([T2-fty-rules](notes/T2-fty-rules.md)),
+  validated by the official test suite instead of per-rule equivalence
+  theorems. T3 also carries T1/T2's emitter findings: one package for the
+  whole syntax with `LIST` and the `b*` names, field names from the spec,
+  a family-free kind test, basic facts for leaf types, one list type per
+  element type.
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
@@ -168,8 +169,14 @@
   Done 2026-12-08 (`fty-style/sample-fty-check.lisp`, 14.8 s): rule 1 a
   theorem (12 s); rules 2–4 agree on 30,940 test lists (their proofs did
   not finish: >10 min, 120 s limits); 8 and 10 on the sample's cases.
-- [ ] **User decision**: the style the generator emits (`case-match` patterns,
+- [x] **User decision**: the style the generator emits (`case-match` patterns,
   FTY accessors, or a mix by rule kind), from the side-by-side.
+  Decided 2026-12-08: **the mix**. `case-match` heads over the same data with
+  the FTY recognizers as guards; FTY accessors where a rule works on one
+  typed value's fields (typing rules on an instruction, functions on
+  records). Also decided: the new output is validated by the official test
+  suite, as today's was ([M4-conformance](../wasm3-translation/notes/M4-conformance.md)),
+  not by per-rule equivalence theorems.
 
 ### T3. Generator
 
@@ -183,12 +190,11 @@
   - grammar alternatives tried in turn (dispatch on the opcode byte);
   - small repeats.
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
-  "values are never `BR`"). Prove the general search lemma once and
-  instantiate it per rule (functional instantiation), so that rules like
-  `br-label-zero` need no per-rule lemmas.
-- [ ] Emit a theorem per rule, new function equal to the literal translation,
-  with standard hints. Certify, and report the share proved automatically
-  and the time.
+  "values are never `BR`"). Checked by the test suite (no search lemma:
+  user decision 2026-12-08).
+- [ ] Run the official test suite on the new output (`make spec SPEC=3.0`)
+  and compare with today's results (M4-conformance: 60,447 of 61,193).
+  Replaces per-rule equivalence theorems (user decision 2026-12-08).
 - [ ] Line count and readability, before and after, per relation family.
 
 ### T4. Switch-over
