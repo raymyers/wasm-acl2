@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 (generator) next** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: in progress, T3 (generator) next** (written 2026-12-08, at `f4d1482`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -51,6 +51,24 @@
   syntax with `LIST` and the `b*` names, field names from the spec, a
   family-free kind test, basic facts for leaf types, one list type per
   element type.
+  - Start from the prototype: `translate/idiom/fty/gen/gen-fty.lisp` (type
+    forms, ordering, `deftypes` only for cycles, records, families from
+    `spec-fragments.sh` with the grouping in `gen/run.lsp`). What carries
+    over and what doesn't: [T1-fty-forms](notes/T1-fty-forms.md) (mapping
+    table; "Not done": one output means each type once, in dependency order,
+    with leaf fixtypes only for forms FTY can't express).
+  - S2 adds the FTY types to the idiom output; its rules still call the
+    generated recognizers until S3. Check: the idiom output certifies, and
+    each FTY recognizer agrees with the `W3T` one on sample values, as in
+    T1 (`notes/data/T1-fty-forms/samples-gen.lsp`). No equality theorems
+    (user decision 2026-12-08); the T1 bridge books are prototype-only.
+  - Gates: `il2acl2/` changes, so `make -C translate check` and `check-3.0`;
+    the default 3.0 output must stay unchanged (then no engine check). The
+    idiom output is not in a gate: certify it with `cert.pl
+    gen/wasm-3.0-idiom/wasm3` (about 5 min) and record the time.
+  - Proof hazards for large sums (keep recognizers disabled, open with
+    `:expand`, leave the family function closed): [T1-fty-equality](notes/T1-fty-equality.md),
+    "For people proving".
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
