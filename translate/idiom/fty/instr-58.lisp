@@ -3,7 +3,7 @@
 
 (in-package "W3F")
 
-; The first 58 cases of instr.
+; The first 58 cases of each type of the group instr.
 (include-book "leaves")
 
 (FTY::DEFTYPES

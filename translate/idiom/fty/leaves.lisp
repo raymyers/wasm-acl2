@@ -3,7 +3,7 @@
 
 (in-package "W3F")
 
-; The types instr refers to, as fixtypes around their generated recognizers.
+; The types the group instr refers to, as fixtypes around their generated recognizers.
 (include-book "../../gen/wasm-3.0/wasm3")
 (include-book "centaur/fty/top" :dir :system)
 

@@ -170,7 +170,12 @@
            (mv-let (vs memo state) (cands ty d memo cx state)
              (mv (singletons vs) memo state)))
          (mv-let (rest memo state) (cands-cases (cdr cs) d memo cx state)
-           (mv (append (if (atom-free-p m) (strip-cars comps) (cons-each (tag-kw m) comps)) rest)
+           (mv (append (cond ((not (atom-free-p m)) (cons-each (tag-kw m) comps))
+                             ;; an elided newtype is its one component; several
+                             ;; components are the bare list
+                             ((and (is ty "TUP") (consp (cdr ty)) (consp (cddr ty))) comps)
+                             (t (strip-cars comps)))
+                       rest)
                memo state)))))))
 
 ; The first candidate the generated predicate accepts: (mv found value state).
@@ -349,7 +354,8 @@
     (cons (fty-field (car fs) req (car wit) cx) (fty-fields (cdr fs) req (cdr wit) cx))))
 
 ; (mv product specs errs cx state) for one case of the group's variant.
-(defun fty-case (c pred grp cx state)
+; FORM :tagged, a value (:TAG f ...); :bare, an atom-free case, the list (f ...).
+(defun fty-case-form (c form pred grp cx state)
   (let* ((m (second c))
          (fs (case-fields (case-binds c) grp nil cx)))
     (mv-let (req cx) (case-require c fs cx)
@@ -360,11 +366,16 @@
           (mv (list (tag-kw m) (fty-fields fs t nil cx)) (strip-cadrs-of fs) nil cx state)
         (mv-let (fcands state) (field-cands fs cx state)
           (mv-let (found wit state)
-            (first-accepted pred nil (cons-each (tag-kw m) (product fcands 5000)) state)
+            (first-accepted pred nil (if (eq form :bare) (product fcands 5000)
+                                       (cons-each (tag-kw m) (product fcands 5000)))
+                            state)
             (if (not found)
                 (mv nil nil (list (list :no-witness m)) cx state)
-              (mv (list (tag-kw m) (fty-fields fs req (cdr wit) cx) :require req)
+              (mv (list (tag-kw m) (fty-fields fs req (if (eq form :bare) wit (cdr wit)) cx) :require req)
                   (strip-cadrs-of fs) nil cx state))))))))))
+
+(defun fty-case (c pred grp cx state)
+  (fty-case-form c :tagged pred grp cx state))
 
 (defun fty-cases (cs pred grp cx state)
   (if (endp cs) (mv nil nil nil cx state)
@@ -459,16 +470,104 @@
   (let* ((x (typ-form id cx)) (inst (car (last x))) (dt (car (last inst))))
     (and (is dt "VARIANT") (cdr dt))))
 
+(defun remove-if-not-inst (xs)
+  (cond ((endp xs) nil)
+        ((is (car xs) "INST") (cons (car xs) (remove-if-not-inst (cdr xs))))
+        (t (remove-if-not-inst (cdr xs)))))
+
+(defun typ-deftyp (id cx)
+  ;; the deftyp of a one-instance type, or nil
+  (let* ((x (typ-form id cx)) (insts (remove-if-not-inst (cddr x))))
+    (and (consp insts) (null (cdr insts)) (car (last (car insts))))))
+
+; --- Records: (:%REC (:F1 . v1) ... (:Fn . vn)), fields in order -------
+
+(defun cdr-n (i y) (if (zp i) y (list 'cdr (cdr-n (1- i) y))))
+
+(defun rec-fields (fs grp cx)
+  ;; IL (field ATOM ty) -> (sym spec "_" ty)
+  (if (endp fs) nil
+    (let* ((f (car fs)) (ty (third f)))
+      (cons (list (gsym (string-upcase (second f))) (fmap ty grp cx) "_" ty)
+            (rec-fields (cdr fs) grp cx)))))
+
+(defun rec-shape (ilfs i x)
+  (if (endp ilfs) nil
+    (let ((cell (list 'car (cdr-n i x))))
+      (list* (list 'consp cell) (list 'eq (list 'car cell) (tag-kw (second (car ilfs))))
+             (rec-shape (cdr ilfs) (1+ i) x)))))
+
+(defun rec-flex-fields (fs i cx)
+  (if (endp fs) nil
+    (cons (append (list (first (car fs)))
+                  (and (second (car fs)) (list :type (fsym (spec-name (second (car fs)) cx))))
+                  (list :acc-body (list 'cdr (list 'car (cdr-n i (fsym "X"))))))
+          (rec-flex-fields (cdr fs) (1+ i) cx))))
+
+(defun with-reqfix (flexfs fs req wit)
+  ;; add :reqfix to each flex field
+  (if (endp flexfs) nil
+    (cons (append (car flexfs) (list :reqfix (list 'if req (first (car fs)) (list 'quote (car wit)))))
+          (with-reqfix (cdr flexfs) (cdr fs) req (cdr wit)))))
+
+(defun rec-ctor (ilfs fs)
+  (if (endp ilfs) nil
+    (cons (list 'cons (tag-kw (second (car ilfs))) (first (car fs)))
+          (rec-ctor (cdr ilfs) (cdr fs)))))
+
+; (mv event specs errs cx state): a record type as a one-product defflexsum.
+(defun fty-rec (id ilfs pred grp cx state)
+  (let* ((fs (rec-fields ilfs grp cx))
+         (x (fsym "X")) (name (typ-base id cx)))
+    (mv-let (tests cx) (dep-tests fs nil cx)
+      (mv-let (req macros) (gsafe (drop-true (build-steps tests t)) (w state))
+        (if macros (mv nil nil (list (list :macro-in-require id macros)) cx state)
+          (mv-let (wit-ok wit state)
+            (if (equal req t) (mv t nil state)
+              (mv-let (fcands state) (field-cands fs cx state)
+                (first-accepted pred nil (cands-struct ilfs (product fcands 5000)) state)))
+            (if (not wit-ok) (mv nil nil (list (list :no-witness id)) cx state)
+              (let* ((flexfs (rec-flex-fields fs 1 cx))
+                     (flexfs (if (equal req t) flexfs
+                               (with-reqfix flexfs fs req (strip-cdrs (cdr wit))))))
+                (mv (list (ftysym "DEFFLEXSUM") (fsym name)
+                          (append (list (intern$ name "KEYWORD")
+                                        :shape (list* 'and (list 'consp x) (list 'eq (list 'car x) :%rec)
+                                                      (list 'true-listp (list 'cdr x))
+                                                      (list 'eql (list 'len (list 'cdr x)) (len ilfs))
+                                                      (rec-shape ilfs 1 x))
+                                        :fields flexfs
+                                        :ctor-body (list* 'list :%rec (rec-ctor ilfs fs))
+                                        :type-name (fsym name))
+                                  (and (not (equal req t)) (list :require req))))
+                    (strip-cadrs-of fs) nil cx state)))))))))
+
 ; (mv deftypes leaf-events errs cx state) for the group GRP, a list of type
-; ids each a one-instance variant, with the first K cases of each.
+; ids each with one instance, with the first K cases of each variant. A
+; variant with tags becomes a deftagsum; one atom-free case with several
+; fields, a defprod (:layout :list, no tag); a record, a defflexsum.
 (defun fty-group-1 (ids k grp cx state)
   (if (endp ids) (mv nil nil nil cx state)
     (let* ((id (car ids))
            (pred (w3t-sym (tbl-name :typ id cx)))
-           (cs (take-n k (variant-cases id cx))))
-      (mv-let (ps specs errs cx state) (fty-cases cs pred grp cx state)
+           (dt (typ-deftyp id cx))
+           (cs (and (is dt "VARIANT") (take-n k (cdr dt)))))
+      (mv-let (ev specs errs cx state)
+        (cond ((is dt "STRUCT") (fty-rec id (cdr dt) pred grp cx state))
+              ((and (consp cs) (atom-free-p (second (car cs))))
+               (if (or (consp (cdr cs)) (< (len (case-binds (car cs))) 2))
+                   (mv nil nil (list (list :newtype-or-mixed id)) cx state)
+                 (mv-let (p specs errs cx state) (fty-case-form (car cs) :bare pred grp cx state)
+                   (mv (and p (list* (ftysym "DEFPROD") (fsym (typ-base id cx)) (second p)
+                                     :layout :list (cddr p)))
+                       specs errs cx state))))
+              ((consp cs)
+               (mv-let (ps specs errs cx state) (fty-cases cs pred grp cx state)
+                 (mv (list* (ftysym "DEFTAGSUM") (fsym (typ-base id cx)) :layout :list ps)
+                     specs errs cx state)))
+              (t (mv nil nil (list (list :form-not-mapped id)) cx state)))
         (mv-let (sums specs2 errs2 cx state) (fty-group-1 (cdr ids) k grp cx state)
-          (mv (cons (list* (ftysym "DEFTAGSUM") (fsym (typ-base id cx)) :layout :list ps) sums)
+          (mv (if ev (cons ev sums) sums)
               (append specs specs2) (append errs errs2) cx state))))))
 
 (defun group-lists (specs grp cx)
@@ -479,6 +578,43 @@
                      :elt-type (fsym (typ-base (second (car specs)) cx)) :true-listp t)
                (group-lists (remove-equal (car specs) (cdr specs)) grp cx)))
         (t (group-lists (cdr specs) grp cx))))
+
+; --- Ordering: deftypes only for a cycle --------------------------------
+;
+; With list(X) untyped (its recognizer ignores X), a recursive group of the
+; IL may have no cycle among its FTY types. Then each type is its own event,
+; in an order where a type comes after the types its fields name.
+
+(defun ev-name (ev) (cdr (second ev)))          ; the fsym's string
+
+(defun fsyms-in (x acc)
+  ;; the W3F names X mentions, except a product's own :TYPE-NAME
+  (cond ((fsym-p x) (if (member-equal (cdr x) acc) acc (cons (cdr x) acc)))
+        ((and (consp x) (eq (car x) :type-name) (consp (cdr x))) (fsyms-in (cddr x) acc))
+        ((consp x) (fsyms-in (cdr x) (fsyms-in (car x) acc)))
+        (t acc)))
+
+(defun ev-deps (ev names)
+  ;; the group events this event's fields name; a type naming itself is
+  ;; never ready, so it lands in deftypes
+  (intersection-equal (fsyms-in (cddr ev) nil) names))
+
+(defun ready-evs (evs done names)
+  (cond ((endp evs) nil)
+        ((subsetp-equal (ev-deps (car evs) names) done) (car evs))
+        (t (ready-evs (cdr evs) done names))))
+
+(defun topo-evs (evs done names n)
+  ;; (mv ordered ok): ok nil when a cycle remains
+  (cond ((endp evs) (mv nil t))
+        ((zp n) (mv nil nil))
+        (t (let ((ev (ready-evs evs done names)))
+             (if (null ev) (mv nil nil)
+               (mv-let (rest ok) (topo-evs (remove-equal ev evs) (cons (ev-name ev) done) names (1- n))
+                 (mv (cons ev rest) ok)))))))
+
+(defun dt-events (dt)
+  (if (eq (car dt) :events) (cdr dt) (list dt)))
 
 (defun fty-group (ids k cx state)
   ;; (mv leaf-events deftypes-event aux-events errs state)
@@ -492,8 +628,11 @@
                       (leaf-list-events (specs-of-kind :list leaves) cx)
                       (leaf-opt-events (append (specs-of-kind :opt leaves)
                                                (specs-of-kind :list-opt leaves)) cx))
-              (list* (ftysym "DEFTYPES") (fsym (concatenate 'string (typ-base (car ids) cx) "-TYPES"))
-                     (append sums lists))
+              (let ((evs (append sums lists)))
+                (mv-let (ordered ok) (topo-evs evs nil (strip-cdrs (acl2::strip-cadrs evs)) (len evs))
+                  (if ok (cons :events ordered)
+                    (list* (ftysym "DEFTYPES") (fsym (concatenate 'string (typ-base (car ids) cx) "-TYPES"))
+                           evs))))
               (reverse (cx-get :aux cx))
               (append errs lerrs (cx-get :errs cx))
               state))))))
@@ -534,7 +673,7 @@
   (cond ((atom evs) nil)
         ((and (consp (car evs))
               (symbolp (car (car evs)))
-              (member-equal (symbol-name (car (car evs))) '("DEFTAGSUM" "DEFFLEXSUM" "DEFLIST" "DEFFIXTYPE")))
+              (member-equal (symbol-name (car (car evs))) '("DEFTAGSUM" "DEFFLEXSUM" "DEFPROD" "DEFLIST" "DEFFIXTYPE")))
          (cons (cdr (second (car evs))) (fty-type-names (cdr evs))))
         ((and (consp (car evs)) (eq (car (car evs)) (ftysym "DEFTYPES")))
          (append (fty-type-names (cddr (car evs))) (fty-type-names (cdr evs))))
@@ -608,7 +747,6 @@
                  (list 'not (list 'equal (list 'car x) k)))
            :hints (list (list "Goal" :in-theory (list 'enable pred)))))))
 
-(defun cdr-n (i y) (if (zp i) y (list 'cdr (cdr-n (1- i) y))))
 
 (defun field-flex (f i)
   ;; (sym [:type T] :acc-body (car (cdr ... x)) [:reqfix r]); car/cdr so that
@@ -830,10 +968,10 @@
                  (all (cons (strip-cdrs splits) (strip-cdrs runs)))
                  (names (fty-names all fnames nil))
                  (bases (fty-type-names (append (second (car (last runs)))
-                                                (list (third (car (last runs))))
+                                                (dt-events (third (car (last runs))))
                                                 (concat-all (strip-cdrs splits))))))
             (if serrs (mv (msg "gen-fty split: ~x0" serrs) state)
-            (let ((state (f-put-global 'fty-gen (list :runs runs :splits splits :fnames fnames :outdir outdir) state)))
+            (let ((state (f-put-global 'fty-gen (list :runs runs :splits splits :fnames fnames :outdir outdir :group (car ids)) state)))
               (write-file (concatenate 'string outdir "package.lsp")
                           (list "; GENERATED by translate/idiom/fty/gen -- do not edit."
                                 "; W3F: the FTY prototype's names (plan/wasm3-translation-refactor T1)."
@@ -851,49 +989,57 @@
     "(in-package \"W3F\")"
     ""))
 
-(defun fty-write-runs (runs fnames outdir state)
+(defun fty-write-runs (runs fnames outdir g state)
   (if (endp runs) (mv nil state)
     (let* ((r (car runs)) (k (first r)))
       (mv-let (erp state)
-        (write-file (concatenate 'string outdir "instr-" (nat-str k) ".lisp")
+        (write-file (concatenate 'string outdir g "-" (nat-str k) ".lisp")
                     (append *fty-header*
-                            (list (concatenate 'string "; The first " (nat-str k) " cases of instr.")
+                            (list (concatenate 'string "; The first " (nat-str k) " cases of each type of the group " g ".")
                                   "(include-book \"leaves\")" ""))
-                    (fty-convert (append (fourth r) (list (third r))) fnames)
+                    (fty-convert (append (fourth r) (dt-events (third r))) fnames)
                     state)
-        (if erp (mv erp state) (fty-write-runs (cdr runs) fnames outdir state))))))
+        (if erp (mv erp state) (fty-write-runs (cdr runs) fnames outdir g state))))))
 
 ; Phase 2 (current package W3F): write leaves.lisp (from the last run, the
 ; largest) and instr-K.lisp per run.
-(defun fty-write-splits (splits fnames outdir state)
+(defun fty-write-splits (splits fnames outdir g state)
   (if (endp splits) (mv nil state)
-    (let* ((g (car (car splits)))
-           (name (if (natp g) (nat-str g) "spec"))
-           (what (if (natp g) (concatenate 'string "families of at most " (nat-str g))
+    (let* ((gs (car (car splits)))
+           (name (if (natp gs) (nat-str gs) "spec"))
+           (what (if (natp gs) (concatenate 'string "families of at most " (nat-str gs))
                    "the spec's families (control, numeric, vector, ...)")))
       (mv-let (erp state)
-        (write-file (concatenate 'string outdir "instr-split-" name ".lisp")
+        (write-file (concatenate 'string outdir g "-split-" name ".lisp")
                     (append *fty-header*
-                            (list (concatenate 'string "; All cases of instr; the non-recursive ones in "
+                            (list (concatenate 'string "; All cases of " g "; the non-recursive ones in "
                                                what " (T1 option 2).")
                                   "(include-book \"leaves\")" ""))
                     (fty-convert (cdr (car splits)) fnames)
                     state)
-        (if erp (mv erp state) (fty-write-splits (cdr splits) fnames outdir state))))))
+        (if erp (mv erp state) (fty-write-splits (cdr splits) fnames outdir g state))))))
+
+(defun up-dirs (s i n)
+  ;; "../" for each "/" in S from I on
+  (cond ((>= i n) "")
+        ((eql (char s i) #\/) (concatenate 'string "../" (up-dirs s (1+ i) n)))
+        (t (up-dirs s (1+ i) n))))
 
 (defun fty-phase2 (state)
-  (let* ((g (@ fty-gen)) (runs (cadr (member :runs g)))
-         (fnames (cadr (member :fnames g))) (outdir (cadr (member :outdir g))))
+  (let* ((gen (@ fty-gen)) (runs (cadr (member :runs gen)))
+         (fnames (cadr (member :fnames gen))) (outdir (cadr (member :outdir gen)))
+         (g (string-downcase (cadr (member :group gen))))
+         (up (up-dirs outdir 0 (length outdir))))
     (mv-let (erp state)
       (write-file (concatenate 'string outdir "leaves.lisp")
                   (append *fty-header*
-                          (list "; The types instr refers to, as fixtypes around their generated recognizers."
-                                "(include-book \"../../gen/wasm-3.0/wasm3\")"
+                          (list (concatenate 'string "; The types the group " g " refers to, as fixtypes around their generated recognizers.")
+                                (concatenate 'string "(include-book \"" up "gen/wasm-3.0/wasm3\")")
                                 "(include-book \"centaur/fty/top\" :dir :system)"
                                 ""))
                   (fty-convert (second (car (last runs))) fnames)
                   state)
       (if erp (mv erp state)
-        (mv-let (erp state) (fty-write-runs runs fnames outdir state)
+        (mv-let (erp state) (fty-write-runs runs fnames outdir g state)
           (if erp (mv erp state)
-            (fty-write-splits (cadr (member :splits g)) fnames outdir state)))))))
+            (fty-write-splits (cadr (member :splits gen)) fnames outdir g state)))))))

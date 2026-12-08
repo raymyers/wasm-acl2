@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T1 (type forms) next** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: in progress, T1 (equality theorems) next** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -41,13 +41,14 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T1, map each IL type form to FTY.** Decided by the user
-  (2026-12-08): option 2, `instr` split into the spec's families
-  ([T1-fty-scaling](notes/T1-fty-scaling.md) §6, §7): 38 s to certify and
-  0.46 s to include (one sum: 68 s, 1.6 s), same data and names, a
-  two-level `instr-case` for non-recursive cases, no flattening macro. The
-  families come from the spec's fragments (`gen/spec-fragments.sh`) and an
-  8-line merge table. The one sum grows about as n^2.3 (§5).
+- **Next action: T1, the equality theorems** (each FTY recognizer `equal`
+  to its generated one). The type forms are mapped
+  ([T1-fty-forms](notes/T1-fty-forms.md)): every form has an FTY form except
+  parameterized types and elided newtypes, which stay generated recognizers
+  (in `:require`s and leaf fixtypes). `instr` is split into the spec's
+  families (user decision 2026-12-08; [T1-fty-scaling](notes/T1-fty-scaling.md)
+  §6, §7). Each group is in its own directory and package for now; one
+  output for the whole syntax is T3's.
 - **The FTY prototype** (`translate/idiom/fty/`, not in a gate): a generator
   (`gen/`, run from `translate/` with `acl2 < idiom/fty/gen/run.lsp`) that
   writes `instr`'s `deftypes` and wrapper fixtypes for the 40 types it refers
@@ -125,13 +126,19 @@
   family. Done 2026-12-08 (T1-fty-scaling §7): `gen/spec-fragments.sh`,
   `gen/fragments.sh`, an 8-line table in `run.lsp`; same output as the hand
   list. T3 moves the scrape into the flake's IL build.
-- [ ] Map each IL type form to FTY, or record that it doesn't fit:
+- [x] Map each IL type form to FTY, or record that it doesn't fit:
   - variants;
   - records (contexts, frames);
   - subtypes (`val <: instr`);
   - parameterized types (`num_(nt)`, `binop_(nt)`);
   - lists and options (`valtype*?`);
   - mutual recursion.
+  Done 2026-12-08 ([T1-fty-forms](notes/T1-fty-forms.md)): every form maps
+  except parameterized types (untyped field + `:require`) and elided
+  newtypes (fixtype around the recognizer); records are one-product
+  `defflexsum`s; subtypes are inclusion theorems; `list(X)` is unchecked
+  against X, so the `typeuse` group isn't recursive in FTY. Shown on the
+  `typeuse` group, `moduleinst`/`frame` and `ref`, all certified.
 - [ ] Prove each FTY recognizer `equal` to its generated one (`instr-p`,
   `val-p`, …), as a theorem the build emits for each type.
 
