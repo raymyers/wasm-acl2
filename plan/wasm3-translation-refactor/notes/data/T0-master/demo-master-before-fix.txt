@@ -1,0 +1,2 @@
+WARNING: The function `COERCE' is undefined.
+W4-HOST FAIL threw: Unhandled serious condition UNDEFINED-FUNCTION: Undefined function ACL2::COERCE

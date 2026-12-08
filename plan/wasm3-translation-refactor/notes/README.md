@@ -14,3 +14,4 @@ not exist.
 | Note | Item | Status | One line |
 |---|---|---|---|
 | [translate/idiom/NOTES.md](../../../translate/idiom/NOTES.md) | before T0 | final | Ten generated rules written idiomatically (`case-match`, `b*`; `sample.lisp`): eight proved equal to the generated function, two program-mode ones tested; what makes the output long and what replaces it; two faithfulness observations (`br-label-zero` doesn't check `n`, `$default_` accepts a malformed option); `definductive` tried and dropped (53 s at 8 rules, over 13 min at 16) |
+| [T0-master.md](T0-master.md) | T0 (whole repository under `acl2-next`) | final | All gates pass under ACL2 master with results identical to 8.7, after `acl2-next` certifies every system book and the demo shim defines `ACL2::COERCE` (split from CL's in ACL2 8.8); wall times (`make all` 9 / 20 s, `check-3.0` 304 / 325 s, engine 1195 / 1257 s); stale local `results-3.0`; SBCL crash on `call_indirect` under master |

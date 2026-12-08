@@ -419,10 +419,10 @@
           };
         });
 
-        # ACL2 from master, with the books the translate tree includes plus FTY
-        # (for the idiomatic-translation work in translate/idiom). Everything
-        # else still builds with `acl2` (8.7); under this one, all of
-        # translate/gen/wasm-3.0 certifies unchanged.
+        # ACL2 from master, with every book the repository includes (the
+        # `systemBooks` scraped above, plus those of translate/, engine/ and
+        # translate/idiom) and FTY. Everything still builds with `acl2` (8.7)
+        # by default; plan/wasm3-translation-refactor T0 moves it over.
         acl2-next = acl2.overrideAttrs (old: {
           pname = "acl2-next-with-books";
           version = "8.7-unstable-2026-12-08";
@@ -442,15 +442,27 @@
             builtins.replaceStrings
               [ (lib.concatStringsSep " \\\n              " systemBooks) ]
               [
-                (lib.concatStringsSep " \\\n              " [
-                  "arithmetic/top"
-                  "arithmetic-5/top"
-                  "std/lists/take"
-                  "std/lists/nthcdr"
-                  "std/util/bstar"
-                  "std/util/define"
-                  "centaur/fty/top"
-                ])
+                (lib.concatStringsSep " \\\n              " (
+                  lib.unique (
+                    systemBooks
+                    ++ [
+                      "arithmetic/top"
+                      "arithmetic-5/top"
+                      "kestrel/bv/logand"
+                      "kestrel/bv/logior"
+                      "kestrel/bv/logxor"
+                      "std/lists/append"
+                      "std/lists/len"
+                      "std/lists/nthcdr"
+                      "std/lists/rev"
+                      "std/lists/revappend"
+                      "std/lists/take"
+                      "std/util/bstar"
+                      "std/util/define"
+                      "centaur/fty/top"
+                    ]
+                  )
+                ))
               ]
               old.certifyBooksPhase;
 

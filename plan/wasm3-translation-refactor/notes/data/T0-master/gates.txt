@@ -1,0 +1,26 @@
+# Gate runs at ceb31f5, JOBS=8, macOS, 10 cores, 64 GB; run-gates.sh
+# master = acl2-next (fa78e6b) with the book list of this commit's flake.nix
+## ACL2 8.7, first run (demo with the stale local results-3.0)
+make-all rc=0 9s
+translate-check rc=0 64s
+translate-check-3.0 rc=0 304s
+engine-check rc=0 1195s
+demo-check rc=2 43s
+## ACL2 master, first run (demo before the shim's ACL2::COERCE)
+make-all rc=0 20s
+translate-check rc=0 75s
+translate-check-3.0 rc=0 325s
+engine-check rc=0 1257s
+demo-check rc=2 23s
+## spec-results regenerated, demo rerun (shim's first COERCE used extractor helpers: fails under master)
+# 8.7
+spec-results rc=0 637s
+demo-check rc=0 66s
+# master
+spec-results rc=0 606s
+demo-check rc=2 20s
+## demo rerun with the final shim
+# 8.7
+demo-check rc=0 69s
+# master
+demo-check rc=0 69s

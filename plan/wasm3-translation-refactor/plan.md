@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: planning** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: in progress, T0** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -28,11 +28,23 @@
     proof costs, two faithfulness observations, and why `definductive` was
     dropped.
 - **ACL2 master** (`nix build .#acl2-next`, in `flake.nix`):
-  - Pinned to `fa78e6b` (2026-12-08), with FTY and the translate tree's
-    system books certified.
-  - All of `translate/gen/wasm-3.0` and `sample.lisp` certify under it
-    unchanged, in about 6 minutes.
-  - The rest of the repository still builds with 8.7.
+  - Pinned to `fa78e6b` (2026-12-08), with FTY and every system book the
+    repository includes certified.
+  - Every gate passes under it, with the same results as under 8.7
+    ([T0-master](notes/T0-master.md)). Small books certify about 1.6 s slower
+    each (`make all` 9 s against 20 s); large ones 5 to 8 % slower.
+  - The demo needed one change for it: ACL2 8.8 split `ACL2::COERCE` from
+    `COMMON-LISP::COERCE`, so the JSCL shim defines it.
+  - 8.7 is still the default.
+- **Next action**: T0's switch: make master the default `acl2` (the MCP
+  server and `nix build` included) and drop the separate package. Nothing
+  found blocks it. Open observations, not blockers: why small books are
+  slower, and one SBCL crash under master on `call_indirect`, a spec-test
+  script no gate runs (T0-master §4, §6).
+- **Local data**: the main tree's `translate/tests/spec/results-3.0/`
+  (untracked) is older than `data-3.0/`, so `make -C demo check` fails there
+  at `conformance-quick` under either ACL2 until the results are regenerated
+  (`make -C translate spec SPEC=3.0`; T0-master §5).
 - **FTY fits the data**:
   - With `:layout :list`, FTY constructors build exactly the generated
     representation, `(:CONST (:I32) 5)`, `(:NOP)`.
@@ -46,9 +58,14 @@
 ### T0. Toolchain on ACL2 master
 
 - [x] `acl2-next` package: ACL2 master with FTY certified.
-- [ ] Certify the whole repository under `acl2-next`: `make all`, `make -C
+- [x] Certify the whole repository under `acl2-next`: `make all`, `make -C
   translate check-3.0`, `make -C engine check` and `make -C demo check`. Record
-  any differences.
+  any differences. Done 2026-12-08 ([T0-master](notes/T0-master.md)): all pass,
+  with results identical to 8.7, after two fixes: `acl2-next` certifies every
+  system book the repository includes, and the demo shim defines
+  `ACL2::COERCE` (ACL2 8.8 split it from CL's). Wall time 8.7 / master:
+  `make all` 9 / 20 s, `translate check` 64 / 75 s, `check-3.0` 304 / 325 s,
+  engine 1195 / 1257 s, demo 69 / 69 s.
 - [ ] If everything passes, make master the default `acl2` (the MCP server
   and `nix build` included), and drop the separate package. Otherwise
   record what blocks the switch.
