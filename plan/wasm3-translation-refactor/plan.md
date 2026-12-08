@@ -41,13 +41,15 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T3, emit the chosen style from `il2acl2`** behind a
-  switch, next to today's output. T2 is decided (2026-12-08): the mix of
+- **Next action: T3 S2, FTY types for the whole syntax from `il2acl2`**
+  (style `:idiom`). S1 is done: `make gen SPEC=3.0 STYLE=idiom` writes
+  `gen/wasm-3.0-idiom/` (package `W3S`) next to today's output
+  ([T3-switch](notes/T3-switch.md)). T2 is decided (2026-12-08): the mix of
   `case-match` heads and FTY accessors ([T2-fty-rules](notes/T2-fty-rules.md)),
   validated by the official test suite instead of per-rule equivalence
-  theorems. T3 also carries T1/T2's emitter findings: one package for the
-  whole syntax with `LIST` and the `b*` names, field names from the spec,
-  a family-free kind test, basic facts for leaf types, one list type per
+  theorems. S2 carries T1/T2's emitter findings: one package for the whole
+  syntax with `LIST` and the `b*` names, field names from the spec, a
+  family-free kind test, basic facts for leaf types, one list type per
   element type.
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
@@ -183,8 +185,11 @@
 - [ ] Emit the chosen style from `il2acl2`, behind a switch, next to today's
   output, so both can be compared.
   Stages (each certified and committed on its own):
-  - [ ] S1. The switch (`:style :idiom` in the target), writing
+  - [x] S1. The switch (`:style :idiom` in the target), writing
     `gen/wasm-3.0-idiom/` next to `gen/wasm-3.0/`; today's output unchanged.
+    Done 2026-12-08 ([T3-switch](notes/T3-switch.md)): `make gen SPEC=3.0
+    STYLE=idiom`, package `W3S`; for now identical to today's output up to
+    the package; certifies in 5 min 11 s; gates pass unchanged.
   - [ ] S2. FTY types for the whole syntax in one package, from the
     prototype (`idiom/fty/gen`) moved into `il2acl2`: the spec's families for
     `instr`, `LIST` and the `b*` names available, field names from the

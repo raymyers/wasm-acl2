@@ -648,6 +648,10 @@
 ;   (:version "1.0" :pkg "W1T" :il "il/wasm-1.0.il.sexp"
 ;    :config "config/wasm-1.0.lsp" :outdir "gen/wasm-1.0/" :book "wasm1")
 ; Paths are relative to translate/; outdir is two levels below it.
+; :style :idiom (optional; plan/wasm3-translation-refactor T3) selects the
+; idiomatic output, written next to today's (gen/wasm-<v>-idiom/, package
+; W<major>S); without it the output is today's. Phase 1 records it in the
+; compilation context as :style.
 (defun tgt (k target) (cadr (member k target)))
 
 ; Returns (mv erp state); stores the compiled results in state global
@@ -714,7 +718,7 @@
                    (prep (phase1-prep forms hints config rt-names))
                    (forms (first prep))
                    (spec (second prep))
-                   (cx (third prep)))
+                   (cx (acons :style (tgt :style target) (third prep))))
               (mv-let (parts builtins skipped cx)
                 (let ((files (or (decl-files decls nil) (list "all"))))
                   (cforms-parts forms (suffix-min (form-file-indices forms decls files) (1- (len files)))

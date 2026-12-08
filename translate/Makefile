@@ -33,14 +33,24 @@ ACL2 ?= acl2
 CERT ?= $(ACL2_SYSTEM_BOOKS)/build/cert.pl
 JOBS ?= 4
 SPEC ?= 1.0
+# STYLE=idiom: the idiomatic output (plan/wasm3-translation-refactor T3),
+# written to gen/wasm-<v>-idiom/ in package W<major>S, next to today's.
+STYLE ?=
 SPEC_MAJOR := $(firstword $(subst ., ,$(SPEC)))
+ifeq ($(STYLE),idiom)
+PKG    := W$(SPEC_MAJOR)S
+GEN    := gen/wasm-$(SPEC)-idiom
+STYLE_FIELD := :style :idiom
+else
 PKG    := W$(SPEC_MAJOR)T
+GEN    := gen/wasm-$(SPEC)
+STYLE_FIELD :=
+endif
 IL     := il/wasm-$(SPEC).il.sexp
 DECLS  := il/wasm-$(SPEC).decls.lsp
 CONFIG := config/wasm-$(SPEC).lsp
-GEN    := gen/wasm-$(SPEC)
 BOOK   := wasm$(SPEC_MAJOR)
-TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)")))
+TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)" $(STYLE_FIELD))))
 # Everything the translator writes (one book per source file plus the top
 # book $(BOOK).lisp); check-gen compares the whole set.
 GEN_PATTERNS := *.lisp *.lsp *.acl2
