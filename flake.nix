@@ -419,6 +419,46 @@
           };
         });
 
+        # ACL2 from master, with the books the translate tree includes plus FTY
+        # (for the idiomatic-translation work in translate/idiom). Everything
+        # else still builds with `acl2` (8.7); under this one, all of
+        # translate/gen/wasm-3.0 certifies unchanged.
+        acl2-next = acl2.overrideAttrs (old: {
+          pname = "acl2-next-with-books";
+          version = "8.7-unstable-2026-12-08";
+
+          src = pkgs.fetchFromGitHub {
+            owner = "acl2";
+            repo = "acl2";
+            rev = "fa78e6b1fecc779390e2196683aca9e338fe39fa";
+            hash = "sha256-BHLnopEICqAb9/7/EKvnQee88cWxxj10IbIkN/Qy7ek=";
+          };
+
+          # A development snapshot puts its git commit in the startup banner;
+          # the source tarball has no .git, so name the commit here.
+          ACL2_SNAPSHOT_INFO = "acl2/acl2 fa78e6b1fecc779390e2196683aca9e338fe39fa";
+
+          certifyBooksPhase =
+            builtins.replaceStrings
+              [ (lib.concatStringsSep " \\\n              " systemBooks) ]
+              [
+                (lib.concatStringsSep " \\\n              " [
+                  "arithmetic/top"
+                  "arithmetic-5/top"
+                  "std/lists/take"
+                  "std/lists/nthcdr"
+                  "std/util/bstar"
+                  "std/util/define"
+                  "centaur/fty/top"
+                ])
+              ]
+              old.certifyBooksPhase;
+
+          meta = old.meta // {
+            description = "ACL2 (master) with FTY and the translate tree's books certified";
+          };
+        });
+
         # `nix build` == `make all`: certifies top + all 27 proof books + all 15
         # test books. A successful build *is* the proof that everything checks.
         wasm-acl2 = pkgs.stdenv.mkDerivation {

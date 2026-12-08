@@ -1,0 +1,122 @@
+# WebAssembly 3.0 translation refactor: idiomatic output
+
+> **Goal**: `il2acl2` emits ACL2 for the 3.0 semantics that a person can
+> read: FTY types for the syntax, rules in standard idioms (`case-match`,
+> `b*`, FTY's `-case`, accessors and binders), no new macros. It stays a
+> faithful translation of the SpecTec rules. Where the new output replaces
+> the literal translation, the build proves it equal, or tests it where a
+> proof isn't possible (program mode).
+>
+> **Non-interference**: generated code is never edited by hand. Changes go
+> through the translator (`translate/il2acl2/`, `translate/rt/`, config).
+> Everything that certifies or passes today (`make all`, `make -C translate
+> check-3.0`, `engine/`, the demo) still does at every step, or the step
+> says which user decision changed that.
+>
+> **Status: planning** (written 2026-12-08, at `1ce59e0`). Prompts behind
+> this plan: [seed.md](seed.md).
+
+## Current state
+
+- **The sample** (`translate/idiom/`):
+  - `sample.lisp` has idiomatic versions of ten generated functions covering
+    diverse rule kinds. Eight are proved equal to the generated function;
+    two program-mode ones are tested (42 cases). It certifies under 8.7 and
+    under ACL2 master.
+  - `NOTES.md` records the findings: what makes the output long, the style,
+    proof costs, two faithfulness observations, and why `definductive` was
+    dropped.
+- **ACL2 master** (`nix build .#acl2-next`, in `flake.nix`):
+  - Pinned to `fa78e6b` (2026-12-08), with FTY and the translate tree's
+    system books certified.
+  - All of `translate/gen/wasm-3.0` and `sample.lisp` certify under it
+    unchanged, in about 6 minutes.
+  - The rest of the repository still builds with 8.7.
+- **FTY fits the data**:
+  - With `:layout :list`, FTY constructors build exactly the generated
+    representation, `(:CONST (:I32) 5)`, `(:NOP)`.
+  - FTY's recognizer checks the same things as the generated one (`consp`,
+    tag, `true-listp`, `len`, field types).
+  - So FTY types need no data change, and the recognizers should be provably
+    `equal` to the generated ones.
+
+## Tasks
+
+### T0. Toolchain on ACL2 master
+
+- [x] `acl2-next` package: ACL2 master with FTY certified.
+- [ ] Certify the whole repository under `acl2-next`: `make all`, `make -C
+  translate check-3.0`, `make -C engine check`, and the demo's build. Record
+  any differences.
+- [ ] If everything passes, make master the default `acl2` (the MCP server
+  and `nix build` included), and drop the separate package. Otherwise
+  record what blocks the switch.
+- [x] Commit the `acl2-next` block and `translate/idiom/` (2026-12-08).
+
+### T1. FTY types for the syntax, generated from the IL
+
+- [ ] A script that generates `fty::deftypes`/`deftagsum` with `:layout :list`
+  from the IL's syntax definitions. It's a prototype of what `il2acl2` will
+  emit.
+- [ ] Measure scaling before covering everything. Certify `instr` (hundreds
+  of constructors, recursive through blocks) at 1/4, 1/2 and all of its
+  constructors, and record the times. Stop and report if growth is worse
+  than linear.
+- [ ] Map each IL type form to FTY, or record that it doesn't fit:
+  - variants;
+  - records (contexts, frames);
+  - subtypes (`val <: instr`);
+  - parameterized types (`num_(nt)`, `binop_(nt)`);
+  - lists and options (`valtype*?`);
+  - mutual recursion.
+- [ ] Prove each FTY recognizer `equal` to its generated one (`instr-p`,
+  `val-p`, …), as a theorem the build emits for each type.
+
+### T2. Rule style
+
+- [ ] Rewrite the ten sample rules in FTY style (`instr-case`, accessors,
+  `b*` binders). Place them next to the `case-match` versions in
+  `translate/idiom/`.
+- [ ] Check each against the generated function: equality under a
+  well-typedness hypothesis (`(instr-list-p x)`), or tests in program mode.
+- [ ] **User decision**: the style the generator emits (`case-match` patterns,
+  FTY accessors, or a mix by rule kind), from the side-by-side.
+
+### T3. Generator
+
+- [ ] Emit the chosen style from `il2acl2`, behind a switch, next to today's
+  output, so both can be compared.
+- [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
+  - shape checks spelled out (use patterns or FTY instead);
+  - two functions per relation (emit the computing one, derive the check);
+  - a helper per use site (one shared helper per iterator);
+  - termination checked at run time (`%SIZE`) instead of a static measure;
+  - grammar alternatives tried in turn (dispatch on the opcode byte);
+  - small repeats.
+- [ ] Sequence splits: compute the split where the syntax allows it (e.g.
+  "values are never `BR`"). Prove the general search lemma once and
+  instantiate it per rule (functional instantiation), so that rules like
+  `br-label-zero` need no per-rule lemmas.
+- [ ] Emit a theorem per rule, new function equal to the literal translation,
+  with standard hints. Certify, and report the share proved automatically
+  and the time.
+- [ ] Line count and readability, before and after, per relation family.
+
+### T4. Switch-over
+
+- [ ] Decide whether the new output replaces `translate/gen/wasm-3.0` or lives
+  alongside it. Downstream users are `engine/` (its theorems name the
+  generated functions), the demo and the tests.
+- [ ] Move the downstream users over, or keep the equality theorems as the
+  bridge between old and new names.
+
+## Open decisions (the user's)
+
+- **Representation details**: whether to rename the mangled constructors
+  (`:LABEL_%{%}%`, `:%->_%%`). Renaming is a data change and breaks
+  `equal` with today's output.
+- **Strictness**: today `$default_` accepts a malformed option
+  (`(REF (NULL . junk) ht)`). Checking options strictly is a small,
+  deliberate change to the semantics.
+- **`%RULE` tags**: keep the rule-name tags the demo's tracer uses, or move
+  them elsewhere.
