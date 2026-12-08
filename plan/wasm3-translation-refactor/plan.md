@@ -13,8 +13,9 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: planning** (written 2026-12-08, at `1ce59e0`). Prompts behind
-> this plan: [seed.md](seed.md).
+> **Status: planning** (written 2026-12-08, at `1ce59e0`). Per-session
+> procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
+> behind this plan: [seed.md](seed.md).
 
 ## Current state
 
