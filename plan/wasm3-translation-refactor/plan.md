@@ -47,7 +47,7 @@
 
 - [x] `acl2-next` package: ACL2 master with FTY certified.
 - [ ] Certify the whole repository under `acl2-next`: `make all`, `make -C
-  translate check-3.0`, `make -C engine check`, and the demo's build. Record
+  translate check-3.0`, `make -C engine check` and `make -C demo check`. Record
   any differences.
 - [ ] If everything passes, make master the default `acl2` (the MCP server
   and `nix build` included), and drop the separate package. Otherwise
