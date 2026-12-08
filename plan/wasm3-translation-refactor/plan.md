@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T2 (rule style) next** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: waiting for a user decision (T2, rule style)** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -41,13 +41,17 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T2, rewrite the ten sample rules in FTY style.** T1's
-  items are done: the type forms are mapped
+- **Next action: T2, user decision on the rule style** (`case-match`, FTY
+  accessors, or a mix by rule kind), from the side-by-side in
+  [T2-fty-rules](notes/T2-fty-rules.md) ("For the decision"). In short:
+  `case-match` heads are shorter and prove equal to the generated code by
+  expansion; FTY style gives guards and typed fields but longer heads (two
+  levels with families), and its equality with the generated code is tested,
+  not proved, beyond flat heads.
+- **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
   `instr` is split into the spec's families (user decision 2026-12-08).
-  For proofs about `instr`: keep recognizers disabled, open with `:expand`,
-  leave `INSTR-FAMILY` closed (T1-fty-equality, "For people proving").
 - **The FTY prototype** (`translate/idiom/fty/`, not in a gate): a generator
   (`gen/`, run from `translate/` with `acl2 < idiom/fty/gen/run.lsp`) that
   writes `instr`'s `deftypes` and wrapper fixtypes for the 40 types it refers
@@ -150,11 +154,20 @@
 
 ### T2. Rule style
 
-- [ ] Rewrite the ten sample rules in FTY style (`instr-case`, accessors,
+- [x] Rewrite the ten sample rules in FTY style (`instr-case`, accessors,
   `b*` binders). Place them next to the `case-match` versions in
   `translate/idiom/`.
-- [ ] Check each against the generated function: equality under a
+  Done 2026-12-08 for the six that work on instructions (1–4, 8, 10;
+  user decision: 5–7 and 9 need the configuration, context and `val` as
+  FTY types, T3), in `translate/idiom/fty-style/sample-fty.lisp`
+  ([T2-fty-rules](notes/T2-fty-rules.md)). Rule heads are longer (10–15
+  lines against 6 for the flat rules; even for 4, 8, 10): a kind test per
+  instruction, two levels with families. Guards verified for 1, 3, 4.
+- [x] Check each against the generated function: equality under a
   well-typedness hypothesis (`(instr-list-p x)`), or tests in program mode.
+  Done 2026-12-08 (`fty-style/sample-fty-check.lisp`, 14.8 s): rule 1 a
+  theorem (12 s); rules 2–4 agree on 30,940 test lists (their proofs did
+  not finish: >10 min, 120 s limits); 8 and 10 on the sample's cases.
 - [ ] **User decision**: the style the generator emits (`case-match` patterns,
   FTY accessors, or a mix by rule kind), from the side-by-side.
 
