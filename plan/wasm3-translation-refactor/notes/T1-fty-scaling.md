@@ -168,10 +168,11 @@ members ("mutually recursive transsum members aren't supported",
 - Generator: `fty-split` in `gen-fty.lisp`. `run.lsp` gives the family
   sizes 8, 16 and 32 and the spec's families.
 - The spec's families: the IL does not keep the spec's groups of `instr`
-  (`syntax instr/num`, `instr/vec`, … in `1.3-syntax.instructions.spectec`),
-  so `run.lsp` lists them, merging small groups. The 8 families are
-  `CONTROL` 20, `VARIABLE` 5, `TABLE` 8, `MEMORY` 12, `REF` 27, `NUM` 6,
-  `VEC` 22 and `ADMIN` 9 (`TRAP` and the reference values).
+  (`syntax instr/num`, `instr/vec`, … in `1.3-syntax.instructions.spectec`).
+  The 8 families are `CONTROL` 20, `VARIABLE` 5, `TABLE` 8, `MEMORY` 12,
+  `REF` 27, `NUM` 6, `VEC` 22 and `ADMIN` 9 (`TRAP` and the reference
+  values). Measured with a hand list of tags; after the decision they come
+  from a procedure (§7), which gives the same file byte for byte.
 
 **Certification** (`data/T1-fty-scaling/times-split.txt`; cert.pl, one book
 at a time; all 116 cases):
@@ -215,6 +216,27 @@ theorems (§5). Split, a new case costs its family's `deftagsum` and nothing
 in the other families. The join grows with the number of families and
 recursive cases, not with the number of cases.
 
+### 7. Families by procedure (after the decision)
+
+- `gen/spec-fragments.sh` lists each syntax declaration's case heads from the
+  SpecTec source, as `spec-decls.sh` lists declarations: `("instr" "num"
+  "1.3-syntax.instructions" ("CONST" "UNOP" …))`. A lowercase head is an
+  included type: `instr/admin` has `| ref`, whose cases (`REF.I31_NUM` …)
+  join the family.
+- `gen/fragments.sh 3.0` runs it over the files the checked-in IL was made
+  from (the `FILES` of the flake's `wasm3-il`, from the pinned `wasm-spec`)
+  and writes `gen/fragments-3.0.lsp` (100 declarations).
+- A source head is the IL mixop up to its first `%` (`IF` for `IF%%ELSE%`,
+  `LABEL_` for `LABEL_%{%}%`), so heads match IL cases exactly.
+- The hand part is the merge table in `run.lsp`: family name → fragments,
+  8 lines (`("CONTROL" "parametric" "br" "call" "exn")`, …).
+- The generator fails if a table names a missing fragment, or a
+  non-recursive case is in no family or in two. Tested by dropping `elem`
+  and listing `num` twice: `:UNCOVERED (:ELEM.DROP) :IN-TWO (:CONST …)`.
+- The output, `instr-split-spec.lisp`, is byte-identical to the hand list's,
+  so §6's measurements stand.
+- T3 moves the scrape into the flake's IL build, next to `spec-decls.sh`.
+
 ## Not done
 
 - The equality theorem `(equal (w3f::instr-p x) (w3t::instr-p x))`.
@@ -237,7 +259,11 @@ in the number of cases. Options:
 3. **Use FTY only below a size**: users get no FTY types for `instr`, the
    type they use most.
 
-**Recommendation: option 2 with the spec's families.** Users include the
+**Decided by the user (2026-12-08): option 2.** Families made by a
+procedure would be nice; a hand (agent) table is acceptable. No flattening
+case macro.
+
+**Recommendation (before the decision): option 2 with the spec's families.** Users include the
 types far more often than anyone certifies them, and include is 3.5 times
 faster. Certification is 1.8 times faster and grows per family, not with
 the whole instruction set. What users pay is the two-level case for

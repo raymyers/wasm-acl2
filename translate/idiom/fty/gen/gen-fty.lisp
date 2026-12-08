@@ -540,6 +540,11 @@
          (append (fty-type-names (cddr (car evs))) (fty-type-names (cdr evs))))
         (t (fty-type-names (cdr evs)))))
 
+(defun dup-names (l)
+  (cond ((endp l) nil)
+        ((member-equal (car l) (cdr l)) (cons (car l) (dup-names (cdr l))))
+        (t (dup-names (cdr l)))))
+
 (defun concat-all (ls) (if (endp ls) nil (append (car ls) (concat-all (cdr ls)))))
 
 ;; --- Split: the cases of a group's first sum, in families (T1 option 2) ---
@@ -714,8 +719,11 @@
              (fams (if (natp g) (family-names sum (len cks) 1)
                      (prefix-names (concatenate 'string sum "-") (strip-cars g))))
              (kinds (if (natp g) fams (strip-cars g))))
-        (if (not (equal (len (concat-all cks)) (len others)))
-            (list :error (list :families-cover (len (concat-all cks)) :of (len others)))
+        (if (or (set-difference-equal (strip-cars others) (strip-cars (concat-all cks)))
+                (dup-names (strip-cars (concat-all cks))))
+            (list :error (list :families-cover (len (concat-all cks)) :of (len others)
+                               :uncovered (set-difference-equal (strip-cars others) (strip-cars (concat-all cks)))
+                               :in-two (dup-names (strip-cars (concat-all cks)))))
         (append (family-fn-events sum cks)
                 (families-events sum fams cks 1)
                 (list (list* (ftysym "DEFTYPES") (second dt)
@@ -735,6 +743,71 @@
 ; Phase 1 (package IL2ACL2): compute, store in state global FTY-GEN, write
 ; OUTDIR/package.lsp. IDS: the group; KS: the numbers of cases per run;
 ; GS: family sizes for split versions of the largest run.
+;; --- Families from the spec's fragments ------------------------------
+;;
+;; FRAGS (fragments-<v>.lsp, from spec-fragments.sh): (type fragment file
+;; (head ...)) per syntax declaration with cases; an uppercase head is a
+;; constructor (the IL mixop up to its first %), a lowercase one an included
+;; type. A family table entry (NAME fragment ...) names the fragments of TYPE
+;; that make family NAME.
+
+(defun mixop-head (m)
+  (let ((i (search "%" m))) (if i (subseq m 0 i) m)))
+
+(defun frag-entry (ty frag frags)
+  (cond ((endp frags) nil)
+        ((and (equal (first (car frags)) ty) (equal (second (car frags)) frag)) (car frags))
+        (t (frag-entry ty frag (cdr frags)))))
+
+(mutual-recursion
+ (defun expand-heads (heads frags depth)
+   ;; constructor heads, with included types replaced by their own heads
+   (declare (xargs :measure (nfix depth)))
+   (cond ((or (endp heads) (zp depth)) nil)
+         ((upper-case-p (char (car heads) 0))
+          (cons (car heads) (expand-heads (cdr heads) frags depth)))
+         (t (append (type-heads (car heads) frags (1- depth))
+                    (expand-heads (cdr heads) frags depth)))))
+ (defun type-heads (ty frags depth)
+   (declare (xargs :measure (nfix depth)))
+   (let ((e (frag-entry ty "" frags)))
+     (and e (expand-heads (fourth e) frags depth)))))
+
+(defun family-heads (ty fragnames frags)
+  ;; (mv heads missing-fragments)
+  (if (endp fragnames) (mv nil nil)
+    (mv-let (hs miss) (family-heads ty (cdr fragnames) frags)
+      (let ((e (frag-entry ty (car fragnames) frags)))
+        (if e (mv (append (expand-heads (fourth e) frags 8) hs) miss)
+          (mv hs (cons (car fragnames) miss)))))))
+
+(defun cases-with-heads (cs heads)
+  ;; the tag names of the IL cases CS whose mixop head is in HEADS
+  (cond ((endp cs) nil)
+        ((member-equal (mixop-head (second (car cs))) heads)
+         (cons (symbol-name (tag-kw (second (car cs)))) (cases-with-heads (cdr cs) heads)))
+        (t (cases-with-heads (cdr cs) heads))))
+
+(defun resolve-families (table ty frags cs)
+  ;; (mv families errs): families as (NAME tag-name ...)
+  (if (endp table) (mv nil nil)
+    (mv-let (fams errs) (resolve-families (cdr table) ty frags cs)
+      (mv-let (heads miss) (family-heads ty (cdr (car table)) frags)
+        (mv (cons (cons (car (car table)) (cases-with-heads cs heads)) fams)
+            (if miss (cons (list :no-such-fragment (car (car table)) miss) errs) errs))))))
+
+(defun resolve-gs (gs ty cx state)
+  ;; replace each (:fragments FILE TABLE) in GS by its resolved families
+  (if (endp gs) (mv nil nil state)
+    (mv-let (rest errs state) (resolve-gs (cdr gs) ty cx state)
+      (if (and (consp (car gs)) (eq (car (car gs)) :fragments))
+          (mv-let (erp objs state) (read-il-file (second (car gs)) state)
+            (if erp (mv rest (cons (list :fragments-file erp) errs) state)
+              (mv-let (fams errs2) (resolve-families (third (car gs)) ty (car objs)
+                                                     (variant-cases ty cx))
+                (mv (cons fams rest) (append errs2 errs) state))))
+        (mv (cons (car gs) rest) errs state)))))
+
 (defun split-errors (splits)
   (cond ((endp splits) nil)
         ((eq (car (cdr (car splits))) :error)
@@ -749,7 +822,8 @@
     (declare (ignore forms))
     (if erp (mv erp state)
       (mv-let (runs errs state) (fty-runs ids ks cx state)
-        (if errs (mv (msg "gen-fty: ~x0" errs) state)
+       (mv-let (gs gerrs state) (resolve-gs gs (car ids) cx state)
+        (if (or errs gerrs) (mv (msg "gen-fty: ~x0" (append errs gerrs)) state)
           (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx))) (cx-get :rt-names cx)))
                  (splits (fty-splits (third (car (last runs))) gs))
                  (serrs (split-errors splits))
@@ -768,7 +842,7 @@
                                       (list 'set-difference-eq '*acl2-exports*
                                             (list 'quote (acl2::merge-sort-symbol<
                                                           (excluded-exports *acl2-exports* names bases))))))
-                          state)))))))))
+                          state))))))))))
 
 (defconst *fty-header*
   '("; GENERATED by translate/idiom/fty/gen from translate/il/wasm-3.0.il.sexp -- do"
