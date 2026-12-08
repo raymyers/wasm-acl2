@@ -182,6 +182,20 @@
 
 - [ ] Emit the chosen style from `il2acl2`, behind a switch, next to today's
   output, so both can be compared.
+  Stages (each certified and committed on its own):
+  - [ ] S1. The switch (`:style :idiom` in the target), writing
+    `gen/wasm-3.0-idiom/` next to `gen/wasm-3.0/`; today's output unchanged.
+  - [ ] S2. FTY types for the whole syntax in one package, from the
+    prototype (`idiom/fty/gen`) moved into `il2acl2`: the spec's families for
+    `instr`, `LIST` and the `b*` names available, field names from the
+    spec's variables, a family-free kind test, basic facts for leaf types,
+    one list type per element type.
+  - [ ] S3. Rule heads as `case-match` patterns over the same data, with the
+    FTY recognizers as guards where they verify.
+  - [ ] S4. FTY accessors for rules on one typed value's fields (typing
+    rules on an instruction, functions on records).
+  - [ ] S5. Certify the new output and run the official test suite on it
+    (feeds the test-suite item below).
 - [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
   - shape checks spelled out (use patterns or FTY instead);
   - two functions per relation (emit the computing one, derive the check);
