@@ -25,9 +25,9 @@ Execute these steps:
 
 # Tech guidelines
 
-Use Nix to run the toolchain. Gates run with the default ACL2 (8.7) until T0 makes master the default. To run with master, pass both of these to make:
-`ACL2=$(nix build .#acl2-next --print-out-paths --no-link)/bin/acl2 CERT=$(nix build .#acl2-next --print-out-paths --no-link)/share/acl2/books/build/cert.pl`
-For interactive ACL2 work use the `acl2-mcp` tools (`start_session`, `evaluate`, `end_session`), and end your sessions when done. They run 8.7 until T0.
+Use Nix to run the toolchain: `nix develop` sets `ACL2` and `CERT`, and the gates use them. Since T0 the default `acl2` is ACL2 master, pinned in `flake.nix`, with FTY certified.
+For interactive ACL2 work use the `acl2-mcp` tools (`start_session`, `evaluate`, `end_session`), and end your sessions when done. They run the same ACL2.
+The main tree's `translate/tests/spec/results-3.0/` (untracked) can be stale: if `make -C demo check` reports DISAGREEMENT at `conformance-quick`, regenerate the results first (`make -C translate spec SPEC=3.0`, notes/T0-master.md §5).
 
 Generated code is changed only through the translator. Never edit `translate/gen/` by hand.
 Style of emitted and hand-written code (from translate/idiom/sample.lisp, where every point below was tried):

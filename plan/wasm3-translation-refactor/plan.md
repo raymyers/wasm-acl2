@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T0** (written 2026-12-08, at `1ce59e0`). Per-session
+> **Status: in progress, T1 next** (written 2026-12-08, at `1ce59e0`). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -27,23 +27,34 @@
   - `NOTES.md` records the findings: what makes the output long, the style,
     proof costs, two faithfulness observations, and why `definductive` was
     dropped.
-- **ACL2 master** (`nix build .#acl2-next`, in `flake.nix`):
+- **ACL2 master is the default** (`packages.acl2` in `flake.nix`, since T0,
+  [T0-switch](notes/T0-switch.md)):
   - Pinned to `fa78e6b` (2026-12-08), with FTY and every system book the
-    repository includes certified.
-  - Every gate passes under it, with the same results as under 8.7
-    ([T0-master](notes/T0-master.md)). Small books certify about 1.6 s slower
-    each (`make all` 9 s against 20 s); large ones 5 to 8 % slower.
-  - The demo needed one change for it: ACL2 8.8 split `ACL2::COERCE` from
-    `COMMON-LISP::COERCE`, so the JSCL shim defines it.
-  - 8.7 is still the default.
-- **Next action**: T0's switch: make master the default `acl2` (the MCP
-  server and `nix build` included) and drop the separate package. Nothing
-  found blocks it. Open observations, not blockers: why small books are
-  slower, and one SBCL crash under master on `call_indirect`, a spec-test
+    repository includes certified. The MCP server, the dev shell, `nix build`
+    and the flake checks use it; `acl2-next` and the 8.7 package are gone.
+  - Every gate passes under it with the same results as under 8.7
+    ([T0-master](notes/T0-master.md), [T0-switch](notes/T0-switch.md)). The
+    demo needed one change: the JSCL shim defines `ACL2::COERCE` (split from
+    CL's in ACL2 8.8).
+  - A tree with certificates made by 8.7 fails to build: remove them first
+    (T0-switch §3 has the command; not the top-level `make clean`, which
+    deletes tracked `*.out` files). The main tree still has them.
+  - An MCP server started before the switch runs 8.7 until Claude Code
+    restarts.
+- **Next action**: T1, the FTY generator prototype.
+- **Engine gate time** (T0-switch §4): `make -C engine check` takes 21 min,
+  nearly all of it one serial chain of books; five theorems take 811 s. Every change
+  to the 3.0 output pays it (T3). **User decision** (open, not blocking T1):
+  whether to restructure the engine's books so the chain runs in parallel
+  (`fast/memory` waits for `fast/frame` but needs only its definitions), or
+  speed up the five proofs, or leave it. The engine belongs to the engine
+  plan.
+- Open observations from T0, not blockers: why small books are slower under
+  master, and one SBCL crash under master on `call_indirect`, a spec-test
   script no gate runs (T0-master §4, §6).
 - **Local data**: the main tree's `translate/tests/spec/results-3.0/`
   (untracked) is older than `data-3.0/`, so `make -C demo check` fails there
-  at `conformance-quick` under either ACL2 until the results are regenerated
+  at `conformance-quick` until the results are regenerated
   (`make -C translate spec SPEC=3.0`; T0-master §5).
 - **FTY fits the data**:
   - With `:layout :list`, FTY constructors build exactly the generated
@@ -66,9 +77,13 @@
   `ACL2::COERCE` (ACL2 8.8 split it from CL's). Wall time 8.7 / master:
   `make all` 9 / 20 s, `translate check` 64 / 75 s, `check-3.0` 304 / 325 s,
   engine 1195 / 1257 s, demo 69 / 69 s.
-- [ ] If everything passes, make master the default `acl2` (the MCP server
-  and `nix build` included), and drop the separate package. Otherwise
-  record what blocks the switch.
+- [x] If everything passes, make master the default `acl2` (the MCP server
+  and `nix build` included), and drop the separate package. Done 2026-12-08
+  ([T0-switch](notes/T0-switch.md)): `packages.acl2` is master `fa78e6b`;
+  every gate passes in the dev shell with the results of the `acl2-next` run:
+  `nix build` 14 s, `make all` 11 s, `translate check` 69 s, `check-3.0`
+  323 s, engine 1291 s, demo 68 s. Certificates made by 8.7 must be removed
+  first.
 - [x] Commit the `acl2-next` block and `translate/idiom/` (2026-12-08).
 
 ### T1. FTY types for the syntax, generated from the IL

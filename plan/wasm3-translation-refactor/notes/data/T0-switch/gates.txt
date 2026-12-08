@@ -1,0 +1,12 @@
+# Gate runs, 2026-12-08, in a worktree at e121581 with this commit's flake.nix,
+# inside its nix develop (ACL2 = the new default acl2, master fa78e6b); run-gates.sh
+# of data/T0-master, JOBS=8; macOS, 10 cores, 64 GB
+devshell ACL2=/nix/store/zsswl5ccwl2cpmx7m7xjhysysirs32vd-acl2-with-wasm-books-8.7-unstable-2026-12-08/bin/acl2
+nix-build-wasm-acl2 rc=0 14s
+nix-check-translate-gen-wasm1 rc=0 11s
+make-all rc=0 11s
+translate-check rc=0 69s
+translate-check-3.0 rc=0 323s
+engine-check rc=0 1291s
+spec-results rc=0 637s
+demo-check rc=0 68s
