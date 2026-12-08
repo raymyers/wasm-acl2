@@ -534,11 +534,196 @@
   (cond ((atom evs) nil)
         ((and (consp (car evs))
               (symbolp (car (car evs)))
-              (member-equal (symbol-name (car (car evs))) '("DEFTAGSUM" "DEFLIST" "DEFFIXTYPE")))
+              (member-equal (symbol-name (car (car evs))) '("DEFTAGSUM" "DEFFLEXSUM" "DEFLIST" "DEFFIXTYPE")))
          (cons (cdr (second (car evs))) (fty-type-names (cdr evs))))
         ((and (consp (car evs)) (eq (car (car evs)) (ftysym "DEFTYPES")))
          (append (fty-type-names (cddr (car evs))) (fty-type-names (cdr evs))))
         (t (fty-type-names (cdr evs)))))
+
+(defun concat-all (ls) (if (endp ls) nil (append (car ls) (concat-all (cdr ls)))))
+
+;; --- Split: the cases of a group's first sum, in families (T1 option 2) ---
+;;
+;; FTY's deftranssum refuses recursive members, so the join is a defflexsum.
+;; The recursive cases stay direct products of the sum. The others, in IL
+;; order, go into families of at most G cases: each a deftagsum defined
+;; before the group, joined as a product whose value is the family's own
+;; value (same data). Lemmas tell FTY which tags each family has.
+
+(defun apply-concat (l) (if (endp l) "" (concatenate 'string (car l) (apply-concat (cdr l)))))
+(defmacro fs (&rest parts) (list 'fsym (list 'apply-concat (cons 'list parts))))
+
+(defun prod-types (fields)
+  (if (endp fields) nil
+    (let ((f (car fields)))
+      (if (and (consp (cdr f)) (fsym-p (second f)))
+          (cons (cdr (second f)) (prod-types (cdr fields)))
+        (prod-types (cdr fields))))))
+
+(defun prod-recursive-p (p rec-names)
+  (intersectp-equal (prod-types (second p)) rec-names))
+
+(defun split-prods (ps rec-names)
+  ;; (mv recursive others)
+  (if (endp ps) (mv nil nil)
+    (mv-let (r o) (split-prods (cdr ps) rec-names)
+      (if (prod-recursive-p (car ps) rec-names)
+          (mv (cons (car ps) r) o)
+        (mv r (cons (car ps) o))))))
+
+(defun chunks (l g)
+  (if (endp l) nil
+    (cons (take-n g l) (chunks (nthcdr g l) g))))
+
+(defun family-fn-cases (chunks j)
+  (if (endp chunks) (list (list 'otherwise 0))
+    (cons (list (strip-cars (car chunks)) j) (family-fn-cases (cdr chunks) (1+ j)))))
+
+(defun family-fn-events (sum chunks)
+  ;; SUM-FAMILY: a tag's family number (0: none), disabled, so that a
+  ;; family's :cond rewrites to a constant instead of splitting on its tags
+  (let ((k (fsym "K")) (f (fs sum "-FAMILY")))
+    (list (list 'defun f (list k) (list 'declare (list 'xargs :guard t))
+                (list* 'case k (family-fn-cases chunks 1)))
+          (list 'in-theory (list 'disable f)))))
+
+(defun family-lemmas (sum fam j tags)
+  ;; what FTY's kind proofs need about family FAM, number J, with TAGS
+  (let* ((x (fsym "X")) (k (fsym "K")) (f (fs sum "-FAMILY"))
+         (pred (fs fam "-P")) (fix (fs fam "-FIX")))
+    (list
+     (list 'defthm (fs fam "-FAMILY-WHEN-" fam "-P")
+           (list 'implies (list pred x) (list 'equal (list f (list 'car x)) j))
+           :hints (list (list "Goal" :in-theory (list 'enable pred f))))
+     (list 'defthm (fs fam "-FAMILY-OF-" fam "-FIX")
+           (list 'equal (list f (list 'car (list fix x))) j))
+     (list 'defthm (fs "CAR-WHEN-" fam "-P-NOT-OTHER-TAG")
+           (list 'implies (list 'and (list pred x) (list 'syntaxp (list 'quotep k))
+                                (list 'not (list 'member-equal k (list 'quote tags))))
+                 (list 'not (list 'equal (list 'car x) k)))
+           :hints (list (list "Goal" :in-theory (list 'enable pred)))))))
+
+(defun cdr-n (i y) (if (zp i) y (list 'cdr (cdr-n (1- i) y))))
+
+(defun field-flex (f i)
+  ;; (sym [:type T] :acc-body (car (cdr ... x)) [:reqfix r]); car/cdr so that
+  ;; the fix function's measure proof needs no lemma about nth
+  (let* ((sym (first f)) (rest (cdr f))
+         (ty (and (consp rest) (fsym-p (car rest)) (list :type (car rest))))
+         (rest (if ty (cdr rest) rest)))
+    (append (list sym) ty (list :acc-body (list 'car (cdr-n i (fsym "X")))) rest)))
+
+(defun fields-flex (fs i)
+  (if (endp fs) nil (cons (field-flex (car fs) i) (fields-flex (cdr fs) (1+ i)))))
+
+(defun direct-prod (p sum)
+  ;; a deftagsum :layout :list product, as a defflexsum product
+  (let* ((tag (first p)) (fields (second p)) (x (fsym "X")))
+    (append (list tag
+                  :cond (list 'and (list 'consp x) (list 'eq (list 'car x) tag))
+                  :shape (list 'and (list 'true-listp (list 'cdr x))
+                               (list 'eql (list 'len (list 'cdr x)) (len fields)))
+                  :fields (fields-flex fields 1)
+                  :ctor-body (cons 'list (cons tag (strip-cars fields)))
+                  :type-name (fs sum "-" (symbol-name tag)))
+            (cddr p))))
+
+(defun direct-prods (ps sum)
+  (if (endp ps) nil (cons (direct-prod (car ps) sum) (direct-prods (cdr ps) sum))))
+
+(defun family-prod (sum fam kind j lastp)
+  (let ((x (fsym "X")) (v (fsym "VAL")))
+    (append (list (intern$ kind "KEYWORD"))
+            (and (not lastp)
+                 (list :cond (list 'and (list 'consp x)
+                                   (list 'equal (list (fs sum "-FAMILY") (list 'car x)) j))))
+            (list :fields (list (list v :type (fsym fam) :acc-body x))
+                  :ctor-body v
+                  :type-name (fs fam "-WRAP")))))
+
+(defun family-names (sum n i)
+  (if (zp n) nil
+    (cons (concatenate 'string sum "-F" (nat-str i)) (family-names sum (1- n) (1+ i)))))
+
+(defun named-prods (ps sum)
+  ;; keep the one-sum version's names: SUM-TAG, SUM-TAG->FIELD
+  (if (endp ps) nil
+    (cons (append (car ps) (list :base-name (fs sum "-" (symbol-name (car (car ps))))))
+          (named-prods (cdr ps) sum))))
+
+(defun families-events (sum fams chunks j)
+  (if (endp fams) nil
+    (let ((tags (strip-cars (car chunks))))
+      (append (list (list* (ftysym "DEFTAGSUM") (fsym (car fams)) :layout :list
+                           (named-prods (car chunks) sum)))
+              (family-lemmas sum (car fams) j tags)
+              (families-events sum (cdr fams) (cdr chunks) (1+ j))))))
+
+(defun family-prods (sum fams kinds j)
+  (if (endp fams) nil
+    (cons (family-prod sum (car fams) (car kinds) j (endp (cdr fams)))
+          (family-prods sum (cdr fams) (cdr kinds) (1+ j)))))
+
+(defun prods-with-tags (tags ps)
+  ;; the products of PS whose tag is named in TAGS, in the order of PS
+  (cond ((endp ps) nil)
+        ((member-equal (symbol-name (car (car ps))) tags)
+         (cons (car ps) (prods-with-tags tags (cdr ps))))
+        (t (prods-with-tags tags (cdr ps)))))
+
+(defun named-chunks (spec ps)
+  (if (endp spec) nil
+    (cons (prods-with-tags (cdr (car spec)) ps) (named-chunks (cdr spec) ps))))
+
+(defun prefix-names (pre names)
+  (if (endp names) nil
+    (cons (concatenate 'string pre (car names)) (prefix-names pre (cdr names)))))
+
+(defun member-lemmas (sum fams)
+  (if (endp fams) nil
+    (let ((x (fsym "X")))
+      (cons (list 'defthm (fs sum "-P-WHEN-" (car fams) "-P")
+                  (list 'implies (list (fs (car fams) "-P") x) (list (fs sum "-P") x))
+                  :hints (list (list "Goal" :expand (list (list (fs sum "-P") x)))))
+            (member-lemmas sum (cdr fams))))))
+
+(defun user-lemmas (sum fams kinds)
+  ;; for users: a family's value has the family's kind, and is its own wrap
+  (if (endp fams) nil
+    (let* ((x (fsym "X")) (fam (car fams)) (pred (fs fam "-P"))
+           (kw (intern$ (car kinds) "KEYWORD")))
+      (append
+       (list (list 'defthm (fs sum "-KIND-WHEN-" fam "-P")
+                   (list 'implies (list pred x) (list 'equal (list (fs sum "-KIND") x) kw))
+                   :hints (list (list "Goal" :in-theory (list 'enable (fs sum "-KIND")))))
+             (list 'defthm (fs fam "-WRAP->VAL-WHEN-" fam "-P")
+                   (list 'implies (list pred x) (list 'equal (list (fs fam "-WRAP->VAL") x) x))
+                   :hints (list (list "Goal" :in-theory (list 'enable (fs fam "-WRAP->VAL"))))))
+       (user-lemmas sum (cdr fams) (cdr kinds))))))
+
+(defun fty-split (dt g)
+  ;; DT: (DEFTYPES name (DEFTAGSUM sum :layout :list . ps) . lists) from fty-group.
+  ;; G: a family size, or the families as a list of (name tag-name ...)
+  ;; covering every non-recursive case. Returns the events of the split
+  ;; version, or (:error msg).
+  (let* ((sumev (third dt)) (sum (cdr (second sumev))) (ps (nthcdr 4 sumev))
+         (lists (cdddr dt))
+         (rec-names (cons sum (strip-cdrs (acl2::strip-cadrs lists)))))
+    (mv-let (rec others) (split-prods ps rec-names)
+      (let* ((cks (if (natp g) (chunks others g) (named-chunks g others)))
+             (fams (if (natp g) (family-names sum (len cks) 1)
+                     (prefix-names (concatenate 'string sum "-") (strip-cars g))))
+             (kinds (if (natp g) fams (strip-cars g))))
+        (if (not (equal (len (concat-all cks)) (len others)))
+            (list :error (list :families-cover (len (concat-all cks)) :of (len others)))
+        (append (family-fn-events sum cks)
+                (families-events sum fams cks 1)
+                (list (list* (ftysym "DEFTYPES") (second dt)
+                             (list* (ftysym "DEFFLEXSUM") (fsym sum)
+                                    :post-pred-events (member-lemmas sum fams)
+                                    (append (direct-prods rec sum) (family-prods sum fams kinds 1)))
+                             lists))
+                (user-lemmas sum fams kinds)))))))
 
 (defun fty-runs (ids ks cx state)
   ;; (mv runs errs state), a run (k leaf-events deftypes aux)
@@ -548,19 +733,33 @@
         (mv (cons (list (car ks) leaves dt aux) runs) (append errs errs2) state)))))
 
 ; Phase 1 (package IL2ACL2): compute, store in state global FTY-GEN, write
-; OUTDIR/package.lsp. IDS: the group; KS: the numbers of cases per run.
-(defun fty-phase1 (target ids ks outdir state)
+; OUTDIR/package.lsp. IDS: the group; KS: the numbers of cases per run;
+; GS: family sizes for split versions of the largest run.
+(defun split-errors (splits)
+  (cond ((endp splits) nil)
+        ((eq (car (cdr (car splits))) :error)
+         (cons (cons (car (car splits)) (cdr (cdr (car splits)))) (split-errors (cdr splits))))
+        (t (split-errors (cdr splits)))))
+
+(defun fty-splits (dt gs)
+  (if (endp gs) nil (cons (cons (car gs) (fty-split dt (car gs))) (fty-splits dt (cdr gs)))))
+
+(defun fty-phase1 (target ids ks gs outdir state)
   (mv-let (erp forms cx state) (fty-setup target state)
     (declare (ignore forms))
     (if erp (mv erp state)
       (mv-let (runs errs state) (fty-runs ids ks cx state)
         (if errs (mv (msg "gen-fty: ~x0" errs) state)
           (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx))) (cx-get :rt-names cx)))
-                 (all (strip-cdrs runs))
+                 (splits (fty-splits (third (car (last runs))) gs))
+                 (serrs (split-errors splits))
+                 (all (cons (strip-cdrs splits) (strip-cdrs runs)))
                  (names (fty-names all fnames nil))
                  (bases (fty-type-names (append (second (car (last runs)))
-                                                (list (third (car (last runs))))))))
-            (let ((state (f-put-global 'fty-gen (list :runs runs :fnames fnames :outdir outdir) state)))
+                                                (list (third (car (last runs))))
+                                                (concat-all (strip-cdrs splits))))))
+            (if serrs (mv (msg "gen-fty split: ~x0" serrs) state)
+            (let ((state (f-put-global 'fty-gen (list :runs runs :splits splits :fnames fnames :outdir outdir) state)))
               (write-file (concatenate 'string outdir "package.lsp")
                           (list "; GENERATED by translate/idiom/fty/gen -- do not edit."
                                 "; W3F: the FTY prototype's names (plan/wasm3-translation-refactor T1)."
@@ -569,7 +768,7 @@
                                       (list 'set-difference-eq '*acl2-exports*
                                             (list 'quote (acl2::merge-sort-symbol<
                                                           (excluded-exports *acl2-exports* names bases))))))
-                          state))))))))
+                          state)))))))))
 
 (defconst *fty-header*
   '("; GENERATED by translate/idiom/fty/gen from translate/il/wasm-3.0.il.sexp -- do"
@@ -592,6 +791,22 @@
 
 ; Phase 2 (current package W3F): write leaves.lisp (from the last run, the
 ; largest) and instr-K.lisp per run.
+(defun fty-write-splits (splits fnames outdir state)
+  (if (endp splits) (mv nil state)
+    (let* ((g (car (car splits)))
+           (name (if (natp g) (nat-str g) "spec"))
+           (what (if (natp g) (concatenate 'string "families of at most " (nat-str g))
+                   "the spec's families (control, numeric, vector, ...)")))
+      (mv-let (erp state)
+        (write-file (concatenate 'string outdir "instr-split-" name ".lisp")
+                    (append *fty-header*
+                            (list (concatenate 'string "; All cases of instr; the non-recursive ones in "
+                                               what " (T1 option 2).")
+                                  "(include-book \"leaves\")" ""))
+                    (fty-convert (cdr (car splits)) fnames)
+                    state)
+        (if erp (mv erp state) (fty-write-splits (cdr splits) fnames outdir state))))))
+
 (defun fty-phase2 (state)
   (let* ((g (@ fty-gen)) (runs (cadr (member :runs g)))
          (fnames (cadr (member :fnames g))) (outdir (cadr (member :outdir g))))
@@ -604,4 +819,7 @@
                                 ""))
                   (fty-convert (second (car (last runs))) fnames)
                   state)
-      (if erp (mv erp state) (fty-write-runs runs fnames outdir state)))))
+      (if erp (mv erp state)
+        (mv-let (erp state) (fty-write-runs runs fnames outdir state)
+          (if erp (mv erp state)
+            (fty-write-splits (cadr (member :splits g)) fnames outdir state)))))))

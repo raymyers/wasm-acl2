@@ -45,10 +45,12 @@
   certify, but their cost grows about as n^2.3 in the number of cases:
   `deftypes` 2.7 s at 29 of the 116 cases, 11.6 s at 58, 26.6 s at 87,
   64.6 s at all 116 ([T1-fty-scaling](notes/T1-fty-scaling.md) §5). T1 says
-  to stop when growth is worse than linear. The options, in the note: accept
-  about 65 s and go on; split `instr` into family `deftagsum`s joined by a
-  `deftranssum` (same data) and measure that; or use FTY only for the smaller
-  types.
+  to stop when growth is worse than linear. Option 2, split `instr` into
+  families, is measured (§6): with the spec's 8 families it certifies in 38 s
+  and includes in 0.46 s (one sum: 68 s, 1.6 s), with the same data and
+  names. Reading inside a non-recursive case then takes a two-level
+  `instr-case`. `deftranssum` refuses recursive members; the join is a
+  `defflexsum`. Recommended in the note; the user decides.
 - **The FTY prototype** (`translate/idiom/fty/`, not in a gate): a generator
   (`gen/`, run from `translate/` with `acl2 < idiom/fty/gen/run.lsp`) that
   writes `instr`'s `deftypes` and wrapper fixtypes for the 40 types it refers
@@ -114,8 +116,9 @@
   `instr` has 116 cases; `deftypes` takes 2.7, 11.6, 26.6 and 64.6 s at 29,
   58, 87 and 116, about n^2.3: worse than linear, so stopped.
 - [ ] **User decision**: how to go on after the scaling result: accept about 65 s,
-  split `instr` with a `deftranssum` and measure, or use FTY only for the
-  smaller types (T1-fty-scaling, "Decision for the user").
+  split `instr` into families (measured: T1-fty-scaling §6; recommended, with
+  the spec's families), or use FTY only for the smaller types
+  (T1-fty-scaling, "Decision for the user").
 - [ ] Map each IL type form to FTY, or record that it doesn't fit:
   - variants;
   - records (contexts, frames);

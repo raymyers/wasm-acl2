@@ -1,0 +1,29 @@
+# Same data: each version's INSTR-P against the generated W3T::INSTR-P on 2749
+# values built from the IL (samples-gen.lsp: per case up to 30 field
+# combinations, plus a dropped field, an extra field and an improper end for
+# 3 of them, plus non-instructions; samples-compare.lsp, with the book name
+# changed per version). The same result for every version:
+instr-116         (:ACCEPTED 1543 :DISAGREE NIL) of 2749
+instr-split-spec  (:ACCEPTED 1543 :DISAGREE NIL) of 2749
+instr-split-8     (:ACCEPTED 1543 :DISAGREE NIL) of 2749
+instr-split-16    (:ACCEPTED 1543 :DISAGREE NIL) of 2749
+instr-split-32    (:ACCEPTED 1543 :DISAGREE NIL) of 2749
+
+# Include time: (time$ (include-book B)) after (include-book "leaves"),
+# realtime, separate runs.
+instr-116          1.68 1.53 1.60 1.78 1.44 s
+instr-split-16     0.46 0.44 s
+instr-split-32     0.42 0.42 s
+instr-split-spec   0.48 0.46 0.46 s
+
+# A user's book (user/): user-instr-*.lisp, a mutually recursive size function
+# over instr and instr-list with guards, return types, fix congruences and one
+# linear lemma; cert.pl, two runs each (mostly the time to include the books):
+user-instr-116       4.08 3.66 s
+user-instr-split-16  3.63 3.99 s
+user-instr-split-32  4.02 4.07 s
+# user-api-*.lisp: a function reading CONST's numtype, and a theorem about it.
+# Unsplit: (instr-case x :const ...). Split: (instr-case x :num (instr-num-case v
+# :const ...)) with v = (instr-num-wrap->val x); it proves only with the lemmas
+# INSTR-KIND-WHEN-INSTR-NUM-P and INSTR-NUM-WRAP->VAL-WHEN-INSTR-NUM-P, which the
+# generator now emits. 3.82 s and 4.05 s.
