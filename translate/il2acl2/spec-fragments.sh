@@ -8,9 +8,11 @@
 #   heads     each case's first word, in order: an uppercase head is a
 #             constructor ("CONST", "IF", "LABEL_"; the IL's mixop up to its
 #             first %), a lowercase one an included type (`| ref`).
-# `| ...` (a fragment placeholder) is skipped. Used by translate/idiom/fty/gen
-# to make the families of a split variant (plan/wasm3-translation-refactor
-# T1); usage: sh spec-fragments.sh specification/wasm-3.0/*.spectec
+# `| ...` (a fragment placeholder) is skipped. The flake writes it next to the
+# IL (il/wasm-<v>.fragments.lsp; 2.0 and later): with the style :idiom,
+# il2acl2 makes the families of a split variant from it (plan/wasm3-
+# translation-refactor T1, T3), as the prototype translate/idiom/fty/gen did.
+# Usage: sh spec-fragments.sh specification/wasm-3.0/*.spectec
 echo "("
 for f in "$@"; do
   awk -v file="$(basename "$f" .spectec)" '

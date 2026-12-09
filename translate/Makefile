@@ -37,10 +37,15 @@ SPEC ?= 1.0
 # written to gen/wasm-<v>-idiom/ in package W<major>S, next to today's.
 STYLE ?=
 SPEC_MAJOR := $(firstword $(subst ., ,$(SPEC)))
+# The idiom output's FTY types (il2acl2/fty.lisp, T3 S2) are in package
+# W<major>SF; their witnesses are found by running today's recognizers
+# (gen/wasm-<v>/, certified first). FTY_LIMIT=n covers only the first n types
+# in IL order (for measuring at smaller sizes).
+FTY_LIMIT ?=
 ifeq ($(STYLE),idiom)
 PKG    := W$(SPEC_MAJOR)S
 GEN    := gen/wasm-$(SPEC)-idiom
-STYLE_FIELD := :style :idiom
+STYLE_FIELD := :style :idiom :fty-pkg "W$(SPEC_MAJOR)SF" :witness-pkg "W$(SPEC_MAJOR)T" :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp" $(if $(FTY_LIMIT),:fty-limit $(FTY_LIMIT))
 else
 PKG    := W$(SPEC_MAJOR)T
 GEN    := gen/wasm-$(SPEC)
@@ -56,30 +61,49 @@ TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$
 GEN_PATTERNS := *.lisp *.lsp *.acl2
 TEST_BOOKS := $(patsubst %.lisp,%,$(wildcard tests/*.lisp tests/sem/*.lisp))
 
-.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 decode
+.PHONY: il check-il gen fty check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 decode
 
 il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
 	install -m 644 "$$(cat .il-out)/wasm-$(SPEC).il.sexp" $(IL)
 	install -m 644 "$$(cat .il-out)/wasm-$(SPEC).decls.lsp" $(DECLS)
+	for k in fragments vars; do f="$$(cat .il-out)/wasm-$(SPEC).$$k.lsp"; \
+	  if [ -f "$$f" ]; then install -m 644 "$$f" il/wasm-$(SPEC).$$k.lsp; fi; done
 	rm -f .il-out
 
 check-il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
 	cmp "$$(cat .il-out)/wasm-$(SPEC).il.sexp" $(IL)
 	cmp "$$(cat .il-out)/wasm-$(SPEC).decls.lsp" $(DECLS)
+	for k in fragments vars; do f="$$(cat .il-out)/wasm-$(SPEC).$$k.lsp"; \
+	  if [ -f "$$f" ]; then cmp "$$f" il/wasm-$(SPEC).$$k.lsp || exit 1; fi; done
 	rm -f .il-out
 	@echo "IL is up to date and reproducible"
 
 translator:
-	$(CERT) --acl2 $(ACL2) -j $(JOBS) il2acl2/emit
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) il2acl2/emit $(if $(filter idiom,$(STYLE)),il2acl2/fty)
 
 # The translator writes into ./gen/wasm-<v>/ relative to translate/.
 gen: translator
 	mkdir -p $(GEN)
 	{ echo '$(TARGET)'; cat il2acl2/run.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
 	@! grep -q "raw-lisp-error" gen.log || { grep -B2 -A4 "raw-lisp-error" gen.log | head -20; echo "gen: a raw Lisp error (e.g. an unreadable config); see gen.log"; exit 1; }
+ifeq ($(STYLE),idiom)
+	$(MAKE) fty SPEC=$(SPEC) STYLE=idiom
+endif
 	@echo "$(GEN)/ regenerated (log: gen.log)"
+
+# The FTY types of the idiom output alone (part of gen STYLE=idiom): writes
+# $(GEN)/package-fty.lsp and syntax.lisp. With FTY_LIMIT=n, only
+# $(GEN)/syntax-n.lisp, the first n types in IL order, in the package of the
+# whole (for measuring at smaller sizes; run after a full gen).
+fty: translator
+	@test "$(STYLE)" = idiom || { echo "make fty: needs STYLE=idiom"; exit 1; }
+	@test -f gen/wasm-$(SPEC)/$(BOOK).lisp || { echo "make fty: needs today's output for witnesses; run make gen SPEC=$(SPEC) first"; exit 1; }
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-$(SPEC)/$(BOOK)
+	{ echo '$(TARGET)'; echo '(include-book "gen/wasm-$(SPEC)/$(BOOK)")'; cat il2acl2/run-fty.lsp; } | $(ACL2) > gen-fty.log 2>&1 || (tail -40 gen-fty.log; exit 1)
+	@! grep -q "raw-lisp-error" gen-fty.log || { grep -B2 -A4 "raw-lisp-error" gen-fty.log | head -20; echo "make fty: a raw Lisp error; see gen-fty.log"; exit 1; }
+	@grep -A1 "il2acl2 FTY: " gen-fty.log | head -2
 
 # Regenerate twice from scratch copies and compare both with gen/wasm-<v>/.
 check-gen: translator

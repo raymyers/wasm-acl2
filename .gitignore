@@ -22,6 +22,7 @@ result-*
 
 # translate/ scratch
 translate/gen.log
+translate/gen-fty.log
 translate/.check-gen-*/
 translate/.il-out
 translate/.probe/

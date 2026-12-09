@@ -651,7 +651,9 @@
 ; :style :idiom (optional; plan/wasm3-translation-refactor T3) selects the
 ; idiomatic output, written next to today's (gen/wasm-<v>-idiom/, package
 ; W<major>S); without it the output is today's. Phase 1 records it in the
-; compilation context as :style.
+; compilation context as :style. With it, run-fty.lsp then writes the FTY
+; types (il2acl2/fty.lisp: package-fty.lsp, syntax.lisp), whose package the
+; portcullis loads.
 (defun tgt (k target) (cadr (member k target)))
 
 ; Returns (mv erp state); stores the compiled results in state global
@@ -769,7 +771,9 @@
                     (if erp (mv erp state)
                       (mv-let (erp state)
                         (write-file (concatenate 'string outdir "portcullis.acl2")
-                                    (list "; GENERATED -- do not edit." "(ld \"../../package.lsp\") ; IL2ACL2 and WRT" "(ld \"package.lsp\")")
+                                    (append (list "; GENERATED -- do not edit." "(ld \"../../package.lsp\") ; IL2ACL2 and WRT" "(ld \"package.lsp\")")
+                                            ;; the style :idiom adds the FTY types' package (il2acl2/fty.lisp)
+                                            (and (eq (tgt :style target) :idiom) (list "(ld \"package-fty.lsp\")")))
                                     nil state)
                         (if erp (mv erp state)
                           (mv-let (erp state)

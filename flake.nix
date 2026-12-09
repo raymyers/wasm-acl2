@@ -101,6 +101,10 @@
               done
               ${spectec}/bin/spectec --ast --all-passes $files > $out/wasm-${v}.il.sexp
               sh ${./translate/il2acl2/spec-decls.sh} $files > $out/wasm-${v}.decls.lsp
+              # For the idiomatic output (plan/wasm3-translation-refactor T3):
+              # the case heads of each syntax fragment, and the meta-variables.
+              sh ${./translate/il2acl2/spec-fragments.sh} $files > $out/wasm-${v}.fragments.lsp
+              sh ${./translate/il2acl2/spec-vars.sh} $files > $out/wasm-${v}.vars.lsp
             '';
           # The reference interpreter of the pinned spec (`wasm`), for the
           # spec-test-3 scripts that wast2json cannot read (wasm3 M0b): it

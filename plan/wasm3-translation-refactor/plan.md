@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 (generator) next** (written 2026-12-08, at `f4d1482`). Per-session
+> **Status: in progress, T3 S3 next** (written 2026-12-08, at `61ccffb` plus the S2 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -41,34 +41,33 @@
     deletes tracked `*.out` files). The main tree still has them.
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T3 S2, FTY types for the whole syntax from `il2acl2`**
-  (style `:idiom`). S1 is done: `make gen SPEC=3.0 STYLE=idiom` writes
-  `gen/wasm-3.0-idiom/` (package `W3S`) next to today's output
-  ([T3-switch](notes/T3-switch.md)). T2 is decided (2026-12-08): the mix of
-  `case-match` heads and FTY accessors ([T2-fty-rules](notes/T2-fty-rules.md)),
-  validated by the official test suite instead of per-rule equivalence
-  theorems. S2 carries T1/T2's emitter findings: one package for the whole
-  syntax with `LIST` and the `b*` names, field names from the spec, a
-  family-free kind test, basic facts for leaf types, one list type per
-  element type.
-  - Start from the prototype: `translate/idiom/fty/gen/gen-fty.lisp` (type
-    forms, ordering, `deftypes` only for cycles, records, families from
-    `spec-fragments.sh` with the grouping in `gen/run.lsp`). What carries
-    over and what doesn't: [T1-fty-forms](notes/T1-fty-forms.md) (mapping
-    table; "Not done": one output means each type once, in dependency order,
-    with leaf fixtypes only for forms FTY can't express).
-  - S2 adds the FTY types to the idiom output; its rules still call the
-    generated recognizers until S3. Check: the idiom output certifies, and
-    each FTY recognizer agrees with the `W3T` one on sample values, as in
-    T1 (`notes/data/T1-fty-forms/samples-gen.lsp`). No equality theorems
-    (user decision 2026-12-08); the T1 bridge books are prototype-only.
-  - Gates: `il2acl2/` changes, so `make -C translate check` and `check-3.0`;
-    the default 3.0 output must stay unchanged (then no engine check). The
-    idiom output is not in a gate: certify it with `cert.pl
-    gen/wasm-3.0-idiom/wasm3` (about 5 min) and record the time.
-  - Proof hazards for large sums (keep recognizers disabled, open with
-    `:expand`, leave the family function closed): [T1-fty-equality](notes/T1-fty-equality.md),
-    "For people proving".
+- **Next action: T3 S3, rule heads as `case-match` patterns** over the same
+  data, with the FTY recognizers as guards where they verify (style
+  `:idiom`). S2 is done ([T3-fty-types](notes/T3-fty-types.md)):
+  - `make gen SPEC=3.0 STYLE=idiom` also writes FTY types for all 191
+    syntax types: `gen/wasm-3.0-idiom/syntax.lisp`, package `W3SF`, after
+    the idiom book `wasm3`. The generator is `il2acl2/fty.lisp`, moved from
+    the prototype.
+  - The book certifies in 110.0 s. Each FTY recognizer agrees with `W3T` on
+    6,873 sample values over all 160 types that have one.
+  - The rules still call the generated `W3S` recognizers. S3 makes them use
+    the FTY types. Then the types must come before the rules, which is why
+    witnesses come from today's `W3T` output (`make fty` certifies and loads
+    it), not from the idiom output.
+  - Names:
+    - a type named like an imported symbol gets `^R` (`STATE^R`, `NULL^R`,
+      15 types);
+    - fields are named by the spec's variables (`il/wasm-3.0.vars.lsp`):
+      `BR_TABLE l* l`, `CALL x`;
+    - every FTY event has `:xvar SELF`, since FTY reserves `X`;
+    - `INSTR-FLAT-KIND` is the family-free kind.
+  - The family table is in `config/wasm-3.0-idiom.lsp` (kept out of
+    `wasm-3.0.lsp`, whose entries today's header lists). The fragments and
+    variables come from the flake's IL build (`il/wasm-<v>.{fragments,vars}.lsp`,
+    checked by `make check-il`).
+  - Hazard: cert.pl does not see changes to `package-fty.lsp`; after a change
+    to the FTY package, remove the idiom output's certificates.
+  - No hypotheses were added; no equality theorems (user decision).
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
@@ -208,11 +207,19 @@
     Done 2026-12-08 ([T3-switch](notes/T3-switch.md)): `make gen SPEC=3.0
     STYLE=idiom`, package `W3S`; for now identical to today's output up to
     the package; certifies in 5 min 11 s; gates pass unchanged.
-  - [ ] S2. FTY types for the whole syntax in one package, from the
+  - [x] S2. FTY types for the whole syntax in one package, from the
     prototype (`idiom/fty/gen`) moved into `il2acl2`: the spec's families for
     `instr`, `LIST` and the `b*` names available, field names from the
     spec's variables, a family-free kind test, basic facts for leaf types,
     one list type per element type.
+    Done 2026-12-08 ([T3-fty-types](notes/T3-fty-types.md)):
+    `il2acl2/fty.lisp`, package `W3SF`, `gen/wasm-3.0-idiom/syntax.lisp`.
+    - Types: 75 sums, 5 products, 17 records, 3 aliases, 60 leaves (57 with
+      a basic fact), 55 lists; 31 parameterized types have none.
+    - Certification: 8.9 / 17.8 / 110.0 s at 48 / 96 / 191 types. `instr`
+      (types 121–141) costs 55.6 s; the cost follows the types' size.
+    - Agrees with `W3T` on 6,873 values (160 types), no disagreement.
+    - Gates pass; today's 3.0 output unchanged.
   - [ ] S3. Rule heads as `case-match` patterns over the same data, with the
     FTY recognizers as guards where they verify.
   - [ ] S4. FTY accessors for rules on one typed value's fields (typing

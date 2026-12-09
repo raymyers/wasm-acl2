@@ -1,0 +1,19 @@
+T3 S2: certification of the idiom output's FTY book (gen/wasm-3.0-idiom/syntax),
+ACL2 master fa78e6b, cert.pl -j 1, one book at a time, 2026-12-08.
+syntax-N: the first N types in IL order (make fty SPEC=3.0 STYLE=idiom FTY_LIMIT=N),
+in the package of the whole.
+
+types  FTY types in it                                   events  book
+   48  6 sums, 1 record, 34 leaves (7 parameterized)        255     8.9 s
+   96  34 sums, 3 prods, 1 record, 3 aliases, 38 leaves     339    17.8 s
+  120  41 sums, 3 prods, 2 records, 3 aliases, 40 leaves    366    19.0 s
+  141  + ref, val, frame, instr (the spec's families)       539    74.6 s
+  191  75 sums, 5 prods, 17 records, 3 aliases, 60 leaves   668   110.0 s
+       (31 parameterized: no FTY type)
+
+Whole book (191), slowest top-level FTY events: instr's DEFTYPES 16.1 s; family
+DEFTAGSUMs 8.6, 5.7, 4.5 s; then 2.7 s and less. 318 FTY make-events take 94.2 s
+in all; INCLUDE-BOOK of wasm3 1.9 s; slowest leaf fact TRUE-LISTP-WHEN-EXPR-P 4.9 s.
+
+First run (before field names from aliases and :xvar): 121.8 s.
+The idiom output with this book, from scratch (parts recertified, -j 4): 7 min 11 s.
