@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3d next** (written 2026-12-08, at `fa31655` plus the S3c commit). Per-session
+> **Status: in progress, T3 S3d stopped for a user decision** (written 2026-12-09, at `94e9024` plus the S3d commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -110,22 +110,39 @@
     `4_3` 582.7 s against 300.5 s, failed guarded attempts.
   - 3.0 tests on the idiom output unchanged (26/26, 46/46, 24/24); no
     hypotheses added.
-- **Next action: T3 S3d, win back S3c's 63 losses** (T3-rule-guards
-  finding 4). A callee whose signature guard now verifies blocks a caller
-  that has no guard implying it:
-  - helpers without a recorded signature (`…/ITERn`, `…/ALLn`,
-    `…/UPTOn`; 30 losses) need types: an iterator's element type, a
-    search's bound variables;
-  - types without a list type (`typevar*`) leave a formal unguarded, so the
-    `$SUBST_*` clique's guarded attempt fails and its guard-`T` fallback
-    is blocked by `$SUBST_NUMTYPE`'s guard;
-  - watch the time: each failed guarded attempt costs up to 20 s.
-  Gates as for S3c: `make check`, `check-3.0` with today's 3.0 output
-  unchanged; certify the idiom output from scratch and compare its modes
-  with `data/T3-rule-guards/modes-s3c.lsp` (`modes-diff.py`, with the
-  guarded list from `guarded.py`; T3-rule-guards "Data"). Measure S3c and
-  S3d in the same run, or note that the times come from different runs:
-  S3c's 18 min 11 s was measured while a second build ran.
+- **S3d, first pass done; stopped for a user decision**
+  ([T3-helper-guards](notes/T3-helper-guards.md)):
+  - Iteration helpers (`/ITER`, `/ALL`, `/MAP`, `/UPTO`) get guards from
+    the types of the rule's binders (283 helpers). They try guard `T`
+    first (`(%TRY-GUARDED-T 20 ev :HELPER)`), so they ask nothing new of
+    their callers. FTY lists are now also made for each `X*` that a
+    recorded signature names (17 more, `TYPEVAR-LIST` among them).
+  - Modes `:guards` 784 → 811 (28 gained, 1 lost:
+    `$SUBST_ALL_MEMTYPE`); against S4, 12 of S3c's 63 losses are won back
+    and 52 remain. Program mode unchanged. 3.0 tests on the idiom output
+    unchanged. No hypotheses added.
+  - Certifies in 21 min 30 s against 18 min 6 s for S3c, same run (`4_3`
+    716 s against 575 s).
+  - Gates pass; today's 3.0 output is byte-identical. The helper order is
+    an optional argument of `%TRY-GUARDED-T`, not a new rt macro: a new
+    rt name changes today's `package.lsp`.
+- **Next action: User decision on S3d's remaining losses**
+  (T3-helper-guards, "Decision for the user"). 40 of the 52 are the
+  `$SUBST_*` family and its callers. Its guarded clique cannot verify,
+  because `resulttype` = `list(valtype)` and the generated `LIST-P` does
+  not check elements: `comptype-p` does not imply `valtype-list-p` of a
+  `FUNC` type's results. Its guard-`T` fallback is blocked by callee
+  signature guards (`$SUBST_TYPEVAR`, then `$MINUS_RECS`, …). Options:
+  1. check `list(X)`'s elements in the recognizers (stricter, a
+     semantics change; idiom style only);
+  2. guard `T` first for every function, not only helpers (no semantics
+     change; fewer of S3c's signature guards kept in the logic; not
+     measured);
+  3. accept the losses and go on to S5.
+
+  Recommended: 2, measured before it is kept; else 3. Also still open:
+  `%TRY-GUARDED-T` tries the guarded version without the `gz` and measure
+  alternatives (the clique needs `gz`).
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -354,7 +371,16 @@
     same run); gates pass, today's output unchanged.
   - [ ] S3d. Win back S3c's 63 losses: guards for helpers (iterators,
     searches) and list types where a signature lacks one
-    (T3-rule-guards finding 4).
+    (T3-rule-guards finding 4). First pass done 2026-12-09
+    ([T3-helper-guards](notes/T3-helper-guards.md)): 283 helpers get
+    guards from the rule's binder types, guard `T` tried first; 17 more
+    FTY lists; modes `:guards` 784 → 811 (28 gained, 1 lost); 12 of the
+    63 won back, 52 remain; certifies in 21 min 30 s (S3c 18 min 6 s,
+    same run); gates pass, today's output unchanged.
+  - [ ] **User decision**: the remaining 52 losses, 40 of them the
+    `$SUBST_*` family, blocked by `list(X)` not checking its elements
+    (T3-helper-guards, "Decision for the user"): check `list(X)`'s
+    elements, guard `T` first for every function, or accept.
   - [x] S4. FTY accessors for rules on one typed value's fields (typing
     rules on an instruction, functions on records). Done 2026-12-08 for
     record reads, before S3c (user decision)

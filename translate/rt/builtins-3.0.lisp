@@ -243,8 +243,18 @@
       (cadr (cadr ev))
     (and (consp ev) (consp (cdr ev)) (cadr ev))))
 
-(defmacro %try-guarded-t (secs ev)
-  `(make-event '(:or ,(%timed secs (list 'with-prover-step-limit 200000
+; A helper's guard (an iteration helper's: the types of its formals, T3
+; S3d) is a means, not part of the spec: with HELPER, (%try-guarded-t secs ev
+; :helper) first admits EV without the guard and verifies guard T, which asks
+; nothing of the callers, and only then tries EV with its guard. (No new
+; function here: each name rt defines is in the packages of the outputs.)
+(defmacro %try-guarded-t (secs ev &optional helper)
+  `(make-event '(:or ,@(and helper
+                            (list (%timed secs (list 'with-prover-step-limit 200000
+                                                     (list 'progn (%logic-version (%unguarded ev))
+                                                           (list 'with-prover-step-limit 100000
+                                                                 (list 'verify-guards (%ev-name ev))))))))
+                     ,(%timed secs (list 'with-prover-step-limit 200000
                                          (list 'progn (%logic-version ev)
                                                (list 'with-prover-step-limit 100000
                                                      (list 'verify-guards (%ev-name ev))))))

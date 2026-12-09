@@ -342,6 +342,68 @@
          (acons (second (car ps)) (typ-var-id (third (car ps))) (var-types-of (cdr ps))))
         (t (var-types-of (cdr ps)))))
 
+; --- Formal types of helpers (style :idiom, T3 S3d) -----------------------
+;
+; cx :var-ftypes maps each variable of the current rule or clause to the IL
+; type of its binder, (exp "tv*" (iter (var "typevar") list)), and inside an
+; iteration each element variable to its element type. A helper the compiler
+; makes for an iteration (F/ITERn, F/ALLn, F/MAPn, F/UPTOn) gets the types of
+; its formals from it: a list it walks takes its domain's type, a free
+; variable it passes on takes the variable's type, a counter is a nat. They go
+; into cx :fn-types, as a def's parameter types do (record-fn-types, below),
+; and the helper's name into cx :helper-fns: fty-idiom gives it the guard,
+; and the writer tries guard T first for it (rt %TRY-HELPER-GUARDED-T).
+
+(defun var-ftypes-of (ps)
+  ;; binders (exp "x" ty) -> alist "x" . ty
+  (cond ((atom ps) nil)
+        ((and (consp (car ps)) (equal (sym-name (car (car ps))) "EXP")
+              (consp (cdr (car ps))) (stringp (second (car ps))) (consp (cddr (car ps))))
+         (acons (second (car ps)) (third (car ps)) (var-ftypes-of (cdr ps))))
+        (t (var-ftypes-of (cdr ps)))))
+
+(defun list-ftype-p (ty)
+  ;; (iter T list) or (iter T list1)
+  (and (consp ty) (equal (sym-name (car ty)) "ITER") (true-listp ty) (= (len ty) 3)
+       (or (atom-is (third ty) "LIST") (atom-is (third ty) "LIST1"))))
+
+(defun var-ftype (name cx)
+  ;; the type of variable NAME, a list1 read as a list (a helper's formal
+  ;; walks it to its end)
+  (let ((ty (cdr (assoc-equal name (cx-get :var-ftypes cx)))))
+    (if (list-ftype-p ty) (list (car ty) (second ty) 'list) ty)))
+
+(defun var-ftypes (names cx)
+  (if (endp names) nil (cons (var-ftype (car names) cx) (var-ftypes (cdr names) cx))))
+
+(defun dom-ftype (d cx)
+  ;; the list type of the domain of (dom "x" e): e's type, for a variable e
+  (let ((e (third d)))
+    (and (consp e) (equal (sym-name (car e)) "VAR") (consp (cdr e)) (stringp (second e))
+         (null (cddr e))
+         (let ((ty (var-ftype (second e) cx))) (and (list-ftype-p ty) ty)))))
+
+(defun dom-ftypes (doms cx)
+  (if (endp doms) nil (cons (dom-ftype (car doms) cx) (dom-ftypes (cdr doms) cx))))
+
+(defun elt-ftype-binds (doms cx)
+  ;; element variable . element type, for the domains whose type is known
+  (cond ((endp doms) nil)
+        ((dom-ftype (car doms) cx)
+         (acons (second (car doms)) (second (dom-ftype (car doms) cx)) (elt-ftype-binds (cdr doms) cx)))
+        (t (elt-ftype-binds (cdr doms) cx))))
+
+(defun cx-with-ftypes (binds cx)
+  ;; cx with the variables of BINDS typed (shadowing); only with :style :idiom
+  (if (eq (cx-get :style cx) :idiom)
+      (cx-put :var-ftypes (append binds (cx-get :var-ftypes cx)) cx)
+    cx))
+
+(defun record-helper-types (aux-name types cx)
+  (if (not (eq (cx-get :style cx) :idiom)) cx
+    (cx-put :helper-fns (cons aux-name (cx-get :helper-fns cx))
+            (cx-put :fn-types (put-assoc-equal aux-name types (cx-get :fn-types cx)) cx))))
+
 (defun struct-fields-of (id cx n)
   ;; the (field ATOM ty) list of record type ID (following aliases), or nil
   (let* ((x (cdr (assoc-equal id (cx-get :typ-defs cx))))
@@ -557,8 +619,17 @@
            (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/ITER") cx)
              (let* ((aux (gsym aux-name))
                     (env2 (env-add-vars (if idx (cons idx names) names)
-                                        (env-restrict fvs env) cx)))
+                                        (env-restrict fvs env) cx))
+                    (vft (cx-get :var-ftypes cx))
+                    (cx (record-helper-types aux-name
+                                             (append (if counted (list nil nil) nil)
+                                                     (dom-ftypes doms cx) (var-ftypes fvs cx))
+                                             cx))
+                    (cx (cx-with-ftypes (append (if idx (list (cons idx 'nat)) nil)
+                                                (elt-ftype-binds doms cx))
+                                        cx)))
                (mv-let (b cx) (cexp body env2 cx)
+                (let ((cx (cx-put :var-ftypes vft cx)))
                  (let* ((kv (gsym "%K")) (nv (gsym "%N"))
                         (binds (append (if idx (list (cons (var-sym idx cx) kv)) nil)
                                        (car-binds names lsyms cx)))
@@ -588,7 +659,7 @@
                                (mk-defun aux formals
                                          (list 'if (cons 'or (atom-tests lsyms)) nil step))))))
                    (mv (cons aux (append (if counted (list 0 nterm) nil) ds fvsyms))
-                       (cx-add-aux def cx))))))))))
+                       (cx-add-aux def cx)))))))))))
     (t (mv nil (cx-err "iter" (list body it) cx)))))
  )
 
@@ -1738,20 +1809,23 @@
                (fvsyms (env-terms fvs env))
                (ksym (if kname (var-sym kname cx) (gsym "%K")))
                (nsym (gsym "%N"))
-               (ienv (env-add-vars knames (env-restrict fvs env) cx)))
+               (ienv (env-add-vars knames (env-restrict fvs env) cx))
+               (vft (cx-get :var-ftypes cx)))
           (mv-let (nv cx) (cexp n-e env cx)
-            (mv-let (isteps env3 cx) (cprem-ns inner ienv cx)
+            (mv-let (isteps env3 cx) (cprem-ns inner ienv (cx-with-ftypes (if kname (list (cons kname 'nat)) nil) cx))
+             (let ((cx (cx-put :var-ftypes vft cx)))
               (if (not (equal (len env3) (len ienv)))
                   (mv nil env (cx-err "iterated premise with a count binds variables" pr cx))
                 (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/UPTO") cx)
                   (let* ((aux (gsym aux-name))
+                         (cx (record-helper-types aux-name (list* 'nat nil (var-ftypes fvs cx)) cx))
                          (def (mk-defun-measure
                                aux (list* ksym nsym fvsyms)
                                (list 'nfix (list '- (list 'nfix nsym) (list 'nfix ksym)))
                                (list 'if (list '<= (list 'nfix nsym) (list 'nfix ksym)) t
                                      (build-steps isteps
                                                   (list* aux (list '1+ (list 'nfix ksym)) nsym fvsyms))))))
-                    (mv (list (list :test (list* aux 0 nv fvsyms))) env (cx-add-aux def cx)))))))))))
+                    (mv (list (list :test (list* aux 0 nv fvsyms))) env (cx-add-aux def cx))))))))))))
    ((and (is pr "ITER") (true-listp pr) (>= (len pr) 4))
     ;; prem*{x <- xs, ...} / prem?{...}. Doms whose list is unbound are
     ;; outputs; they are only supported for ? iteration, where each output is
@@ -1770,15 +1844,18 @@
                (fvs (bound-in (set-difference-equal (fv-prem inner) (append knames (dom-names outs))) env))
                (fvsyms (env-terms fvs env))
                (ksym (if kname (var-sym kname cx) (gsym "%K"))) (nsym (gsym "%N")) (rv (gsym "%R"))
-               (ienv (env-add-vars knames (env-restrict fvs env) cx)))
+               (ienv (env-add-vars knames (env-restrict fvs env) cx))
+               (vft (cx-get :var-ftypes cx)))
           (mv-let (nv cx) (cexp n-e env cx)
-            (mv-let (isteps env3 cx) (cprem-ns inner ienv cx)
-              (let ((otms (env-terms (dom-names outs) env3)))
+            (mv-let (isteps env3 cx) (cprem-ns inner ienv (cx-with-ftypes (if kname (list (cons kname 'nat)) nil) cx))
+              (let ((otms (env-terms (dom-names outs) env3))
+                    (cx (cx-put :var-ftypes vft cx)))
                 (if (member-equal nil otms)
                     (mv nil env (cx-err "iterated premise output not bound" pr cx))
                   (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/UPTO") cx)
                     (mv-let (tname cx) (cx-fresh "%T" cx)
                       (let* ((aux (gsym aux-name)) (tv (gsym tname))
+                             (cx (record-helper-types aux-name (list* 'nat nil (var-ftypes fvs cx)) cx))
                              (rec-call (list* aux (list '1+ (list 'nfix ksym)) nsym fvsyms))
                              (def (mk-defun-measure
                                    aux (list* ksym nsym fvsyms)
@@ -1823,16 +1900,20 @@
         (let* ((fvs (bound-in (set-difference-equal (fv-prem inner) (append in-names (dom-names outs))) env))
                (fvsyms (env-terms fvs env))
                (lsyms (gsyms-prefixed "%L" (len ins)))
-               (rv (gsym "%R")))
+               (rv (gsym "%R"))
+               (vft (cx-get :var-ftypes cx)))
           (mv-let (ds cx) (cexps (strip-thirds ins) env cx)
             (mv-let (isteps env3 cx)
-              (cprem-ns inner (env-add-vars in-names (env-restrict fvs env) cx) cx)
-              (let ((otms (env-terms (dom-names outs) env3)))
+              (cprem-ns inner (env-add-vars in-names (env-restrict fvs env) cx)
+                        (cx-with-ftypes (elt-ftype-binds ins cx) cx))
+              (let ((otms (env-terms (dom-names outs) env3))
+                    (cx (cx-put :var-ftypes vft cx)))
                 (if (member-equal nil otms)
                     (mv nil env (cx-err "iterated premise output not bound" pr cx))
                   (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/MAP") cx)
                     (mv-let (tname cx) (cx-fresh "%T" cx)
                       (let* ((aux (gsym aux-name)) (tv (gsym tname))
+                             (cx (record-helper-types aux-name (append (dom-ftypes ins cx) (var-ftypes fvs cx)) cx))
                              (rec-call (cons aux (append (cdr-terms lsyms) fvsyms)))
                              (def (mk-defun aux (append lsyms fvsyms)
                                             (list 'if (cons 'or (atom-tests lsyms))
@@ -1849,13 +1930,16 @@
        (t
         (let* ((fvs (bound-in (set-difference-equal (fv-prem inner) in-names) env))
                (fvsyms (env-terms fvs env))
-               (lsyms (gsyms-prefixed "%L" (len ins))))
+               (lsyms (gsyms-prefixed "%L" (len ins)))
+               (vft (cx-get :var-ftypes cx)))
           (mv-let (ds cx) (cexps (strip-thirds ins) env cx)
             (mv-let (isteps env3 cx)
-              (cprem-ns inner (env-add-vars in-names (env-restrict fvs env) cx) cx)
+              (cprem-ns inner (env-add-vars in-names (env-restrict fvs env) cx)
+                        (cx-with-ftypes (elt-ftype-binds ins cx) cx))
               (declare (ignore env3))
-              (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/ALL") cx)
+              (mv-let (aux-name cx) (cx-fresh (concatenate 'string (cx-get :fn cx) "/ALL") (cx-put :var-ftypes vft cx))
                 (let* ((aux (gsym aux-name))
+                       (cx (record-helper-types aux-name (append (dom-ftypes ins cx) (var-ftypes fvs cx)) cx))
                        (rec-call (cons aux (append (cdr-terms lsyms) fvsyms)))
                        (def (mk-defun aux (append lsyms fvsyms)
                                       (list 'if (cons 'or (atom-tests lsyms)) (iter-end lsyms t)
@@ -2171,7 +2255,8 @@
   ;; (mv term cx): (list result) if the clause applies, nil otherwise
   (mv-let (as e prs) (clause-parts cl)
     (mv-let (s1 env cx) (cpat-args (exp-args as) formals nil
-                                   (cx-put :var-types (var-types-of (take-while-params (cdr cl))) cx))
+                                   (cx-put :var-types (var-types-of (take-while-params (cdr cl)))
+                                           (cx-put :var-ftypes (var-ftypes-of (take-while-params (cdr cl))) cx)))
       (mv-let (s2 env cx) (cprems prs env cx)
         (mv-let (r cx) (cexp e env cx)
           (build-steps-cx (if (cx-get :sink-binds cx)
@@ -2333,7 +2418,8 @@
                       ((eq mode :split) (butlast comps 1))   ; no c(a, b): output is the last component
                       (t comps)))
            (cx (cx-put :redex (and (member-equal (cons rel (second r)) (cx-get :split-rules cx)) t) cx))
-           (cx (cx-put :var-types (var-types-of (take-while-params (cddr r))) cx)))
+           (cx (cx-put :var-types (var-types-of (take-while-params (cddr r))) cx))
+           (cx (cx-put :var-ftypes (var-ftypes-of (take-while-params (cddr r))) cx)))
       (mv-let (s1 env dfr cx) (cpat-args-defer ins formals nil cx)
         (let ((cx (cx-put :redex nil cx))
               (env (if (given-mode-p mode)

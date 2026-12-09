@@ -56,6 +56,19 @@
                 (member-eq :guard (cdr (cadr (car ds)))) t)
            (decls-have-guard (cdr ds)))))
 
+(defun guarded-defun-names (ds)
+  ;; the names (strings) of the defuns of DS that declare a :guard
+  (cond ((atom ds) nil)
+        ((and (consp (car ds)) (eq (car (car ds)) 'defun) (true-listp (car ds))
+              (symbolp (cadr (car ds))) (decls-have-guard (cdddr (car ds))))
+         (cons (symbol-name (cadr (car ds))) (guarded-defun-names (cdr ds))))
+        (t (guarded-defun-names (cdr ds)))))
+
+(defun event-guarded-names (ev)
+  (cond ((and (consp ev) (eq (car ev) 'defun)) (guarded-defun-names (list ev)))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion) (true-listp ev)) (guarded-defun-names (cdr ev)))
+        (t nil)))
+
 (defun event-has-guard (ev)
   (cond ((and (consp ev) (eq (car ev) 'defun) (true-listp ev)) (decls-have-guard (cdddr ev)))
         ((and (consp ev) (eq (car ev) 'mutual-recursion) (true-listp ev))
@@ -64,40 +77,50 @@
 
 ; each event: (%TRY-LOGIC ev) then (%TRY-GUARDS name); with PROGRAM (config
 ; :program, wasm3 M0) the event as it is, under the book's (program) default
-(defun wrap-try-logic (evs pkg program)
+(defun wrap-try-logic (evs pkg program helpers)
   ;; PROGRAM: nil (the default attempts), t (config :program: the events as
-  ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9)
+  ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9).
+  ;; HELPERS: the names (strings) of the helpers whose guard comes from
+  ;; their formals' types (compile.lisp record-helper-types, T3 S3d)
   (cond ((endp evs) nil)
         ;; the FTY types of a unit (style :idiom, fty.lisp) go out as they
         ;; are, with guards verified (FTY needs that of its functions)
         ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit)
               (consp (cdr evs)) (consp (cadr evs)) (eq (car (cadr evs)) :%fty-unit))
-         (wrap-try-logic (cons (append (car evs) (cdr (cadr evs))) (cddr evs)) pkg program))
+         (wrap-try-logic (cons (append (car evs) (cdr (cadr evs))) (cddr evs)) pkg program helpers))
         ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit))
          (append (list '(set-verify-guards-eagerness 1))
                  (cdr (car evs))
                  (list (if (eq program t) '(program) '(set-verify-guards-eagerness 0)))
-                 (wrap-try-logic (cdr evs) pkg program)))
+                 (wrap-try-logic (cdr evs) pkg program helpers)))
         ((eq program t) evs)
         ;; config :memoize events go out as they are
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::memoize)))
-         (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+         (cons (car evs) (wrap-try-logic (cdr evs) pkg program helpers)))
         ;; config :termination lemmas go out as they are
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::defthm)))
-         (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+         (cons (car evs) (wrap-try-logic (cdr evs) pkg program helpers)))
+        ;; an event whose guards are all a helper's (T3 S3d): first guard T,
+        ;; which asks nothing of the callers, then the guarded version
+        ((and (natp program) (event-has-guard (car evs))
+              (consp (event-guarded-names (car evs)))
+              (subsetp-equal (event-guarded-names (car evs)) helpers))
+         (list* (list (intern$ "%TRY-GUARDED-T" pkg) program (car evs) :helper)
+                (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
+                (wrap-try-logic (cdr evs) pkg program helpers)))
         ;; an event with a :guard (style :idiom, T3 S3c): first the guarded
         ;; version with its guards verified, else as without the guard
         ((and (natp program) (event-has-guard (car evs)))
          (list* (list (intern$ "%TRY-GUARDED-T" pkg) program (car evs))
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
-                (wrap-try-logic (cdr evs) pkg program)))
+                (wrap-try-logic (cdr evs) pkg program helpers)))
         ((natp program)
          (list* (list (intern$ "%TRY-LOGIC-T" pkg) program (car evs))
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
-                (wrap-try-logic (cdr evs) pkg program)))
+                (wrap-try-logic (cdr evs) pkg program helpers)))
         (t (list* (list (intern$ "%TRY-LOGIC" pkg) (car evs))
            (list (intern$ "%TRY-GUARDS" pkg) (event-first-name (car evs)))
-           (wrap-try-logic (cdr evs) pkg program)))))
+           (wrap-try-logic (cdr evs) pkg program helpers)))))
 
 (defun clashing-exports (syms names)
   (cond ((endp syms) nil)
@@ -792,6 +815,7 @@
                                                   :kept-dropped (remove-duplicates-equal (cx-get :kept-dropped cx))
                                                   :partial (cx-get :partial cx)
                                                   :fn-types (cx-get :fn-types cx)
+                                                  :helper-fns (cx-get :helper-fns cx)
                                                   :errs (reverse (cx-get :errs cx))
                                                   :config config
                                                   :target target
@@ -850,7 +874,8 @@
   (if (endp parts) (mv nil state)
     (let* ((pkg (tgt :pkg target))
            (book (part-book (car (car parts))))
-           (forms (wrap-try-logic (convert-gsyms (cdr (car parts)) pkg) pkg program)))
+           (forms (wrap-try-logic (convert-gsyms (cdr (car parts)) pkg) pkg program
+                                  (cadr (member :helper-fns (f-get-global 'il2acl2-gen state))))))
       (mv-let (erp state)
         (write-file (concatenate 'string (tgt :outdir target) book ".lisp")
                     (list* (concatenate 'string "; GENERATED by translate/il2acl2 from translate/" (tgt :il target)

@@ -1124,6 +1124,33 @@
          (unverified-leaves (cdr ids) cx state))
         (t (cons (car ids) (unverified-leaves (cdr ids) cx state)))))
 
+; Lists the guards need (T3 S3d): X-LIST for each X* that a function's
+; recorded formal types name (cx :fn-types; typevar* has no field of that
+; type), made after X's unit when no field made it before.
+(defun wanted-list-ids (tys acc)
+  (cond ((atom tys) acc)
+        ((and (consp (car tys)) (equal (sym-name (car (car tys))) "ITER") (true-listp (car tys))
+              (= (len (car tys)) 3) (atom-is (third (car tys)) "LIST")
+              (is (second (car tys)) "VAR") (true-listp (second (car tys))) (= (len (second (car tys))) 2)
+              (stringp (second (second (car tys)))))
+         (wanted-list-ids (cdr tys) (add-to-set-equal (second (second (car tys))) acc)))
+        (t (wanted-list-ids (cdr tys) acc))))
+
+(defun fn-types-list-ids (fntypes acc)
+  (if (atom fntypes) acc
+    (fn-types-list-ids (cdr fntypes) (wanted-list-ids (cdr (car fntypes)) acc))))
+
+(defun wanted-lists (ids cx)
+  ;; (mv events cx): the wanted lists of IDS not made yet
+  (cond ((endp ids) (mv nil cx))
+        ((and (member-equal (car ids) (cx-get :fty-want-lists cx))
+              (not (member-equal (spec-name (list :list (car ids)) cx) (cx-get :fty-made cx))))
+         (let ((ev (list-event (list :list (car ids)) cx))
+               (cx (cx-put :fty-made (cons (spec-name (list :list (car ids)) cx) (cx-get :fty-made cx)) cx)))
+           (mv-let (rest cx) (wanted-lists (cdr ids) cx)
+             (mv (cons ev rest) cx))))
+        (t (wanted-lists (cdr ids) cx))))
+
 (defun fty-unit (ids cx state)
   (let* ((cx (note-kinds ids cx))
          (cx (cx-put :fn (concatenate 'string (fty-base (car ids) cx) "-FTY") cx))
@@ -1162,11 +1189,13 @@
                        (aliases (ids-of-kinds ids '(:alias) cx))
                        (cx (cx-put :fty-defined (append aliases (cx-get :fty-defined cx)) cx))
                        (cx (cx-put :fty-real (append aliases (cx-get :fty-real cx)) cx)))
-                  (mv (append levs (reverse (cx-get :aux cx)) needed gevs (enum-enables grp cx)
-                              (rec-bridge-events grp cx)
-                              (alias-events aliases cx))
-                      (append lerrs errs gerrs)
-                      cx state))))))))))
+                  (mv-let (wanted cx) (wanted-lists (append leaves grp aliases) cx)
+                    (mv (append levs (reverse (cx-get :aux cx)) needed gevs (enum-enables grp cx)
+                                (rec-bridge-events grp cx)
+                                (alias-events aliases cx)
+                                wanted)
+                        (append lerrs errs gerrs)
+                        cx state)))))))))))
 
 ; The units in IL order: (id ...) per syntax definition or recursive group,
 ; their types only.
@@ -1676,7 +1705,10 @@
          (cx (acons :witness-pkg (tgt :witness-pkg target)
                     (acons :fty-fragments frags
                            (acons :fty-vars (vars-alist vars nil)
-                                  (acons :idiom-config icfg cx)))))
+                                  (acons :idiom-config icfg
+                                         (acons :fty-want-lists
+                                                (fn-types-list-ids (cadr (member :fn-types g)) nil)
+                                                cx))))))
          (cx (cx-put :fty-vars (fty-alias-vars (strip-cars (cx-get :typ-defs cx))
                                                (cx-get :fty-vars cx) cx)
                      cx)))
@@ -1721,7 +1753,7 @@
                          (prog2$
                           (progn$
                           (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
-                          (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature~%" n-inv n-guarded)
+                          (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature or formals (~x2 helpers recorded)~%" n-inv n-guarded (len (cadr (member :helper-fns g))))
                           (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events in ~x8 units; ~x9 generated recognizers and helpers replaced~%"
                               (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
                               (count-kind :rec kinds) (count-kind :alias kinds)
