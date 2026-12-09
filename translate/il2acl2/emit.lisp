@@ -900,6 +900,7 @@
          (rt-missing (cadr (member :rt-missing g)))
          (specialized (cadr (member :specialized g)))
          (ho-dropped (cadr (member :ho-dropped g)))
+         (derived-checks (cadr (member :derived-checks g)))
          (pkg (tgt :pkg target))
          (header
           (append
@@ -961,6 +962,13 @@
            (list ";" "; Rules dropped from the R/SPLIT variants of multi-mode relations (their"
                  "; output is not computable from the inputs; the R check variants keep them):")
            (comment-lines ";   " incomplete)
+           ;; style :idiom (T3 L2; idiom config :derived-check)
+           (if derived-checks
+               (append (list ";" "; Derived checks (idiom config :derived-check): the relation is a function of"
+                             "; its inputs, so its check variant R is (equal (R/SPLIT inputs) (list output))"
+                             "; and has no rule functions of its own:")
+                       (comment-lines ";   " (list (join-words (strip-cars derived-checks)))))
+             nil)
            (list ";" "; Not translated yet:")
            (comment-lines ";   " (skipped-summary skipped))
            (list ";" "; Parts (one book per source file, in IL order; each includes the one before):")

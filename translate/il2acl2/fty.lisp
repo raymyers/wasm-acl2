@@ -1893,9 +1893,131 @@
   (if (endp parts) parts
     (cons (cons (car (car parts)) (cons (len-lemma) (cdr (car parts)))) (cdr parts))))
 
+;; --- Derived checks (T3 L2, notes/T3-derived-check.md) ----------------------
+;;
+;; A relation in the mode :multi has two variants: the check R(inputs,
+;; output) and the output variant R/SPLIT(inputs), each with a function per
+;; rule. The idiom config's (:derived-check "Rel" :reason ...) says that Rel
+;; is a function of its inputs: R/SPLIT gives the result of the first rule
+;; that applies, and R holds of that result only. The check variant's rule
+;; functions and helpers (R/R-x, R/MATCHk, ...) then go, and R is
+;;   (defun R (in ... out) (equal (R/SPLIT in ...) (list out)))
+;; placed after R/SPLIT. It is refused (fty-idiom fails) unless every rule
+;; function R/R-x has its twin R/SPLIT/R-x (the output variant drops no
+;; rule), nothing that stays calls a function that goes, and nothing calls R
+;; before its new place.
+
+(defun dc-entries (icfg)
+  ;; the relation ids of the (:derived-check "Rel" ...) entries
+  (cond ((atom icfg) nil)
+        ((and (consp (car icfg)) (eq (car (car icfg)) :derived-check)
+              (consp (cdr (car icfg))) (stringp (second (car icfg))))
+         (cons (second (car icfg)) (dc-entries (cdr icfg))))
+        (t (dc-entries (cdr icfg)))))
+
+(defun dc-goes-p (name n)
+  ;; NAME is the check variant N or one of its functions, not N/SPLIT's
+  (let ((s (concatenate 'string n "/SPLIT")))
+    (or (equal name n)
+        (and (has-prefix (concatenate 'string n "/") name)
+             (not (equal name s))
+             (not (has-prefix (concatenate 'string s "/") name))))))
+
+(defun dc-gone (names n)
+  (cond ((endp names) nil)
+        ((dc-goes-p (car names) n) (cons (car names) (dc-gone (cdr names) n)))
+        (t (dc-gone (cdr names) n))))
+
+(defun dc-missing-twins (gone n names)
+  ;; the rule functions N/R-x among GONE without N/SPLIT/R-x in NAMES
+  (let ((r (concatenate 'string n "/R-")))
+    (cond ((endp gone) nil)
+          ((and (has-prefix r (car gone))
+                (not (member-equal (concatenate 'string n "/SPLIT/R-"
+                                                (subseq (car gone) (length r) (length (car gone))))
+                                   names)))
+           (cons (car gone) (dc-missing-twins (cdr gone) n names)))
+          (t (dc-missing-twins (cdr gone) n names)))))
+
+(defun dc-kept-defuns (ds n)
+  (cond ((atom ds) nil)
+        ((and (consp (car ds)) (eq (car (car ds)) 'defun) (gsym-p (cadr (car ds)))
+              (dc-goes-p (cdr (cadr (car ds))) n))
+         (dc-kept-defuns (cdr ds) n))
+        (t (cons (car ds) (dc-kept-defuns (cdr ds) n)))))
+
+(defun dc-events (evs n new)
+  ;; EVS without the check variant's defuns, NEW after the event of N/SPLIT
+  (if (atom evs) nil
+    (let* ((ev (car evs)) (names (ev-defun-names ev))
+           (kept (cond ((null names) (list ev))
+                       ((eq (car ev) 'defun) (if (dc-goes-p (car names) n) nil (list ev)))
+                       (t (let ((k (dc-kept-defuns (cdr ev) n)))
+                            (cond ((endp k) nil)
+                                  ((endp (cdr k)) (list (car k)))
+                                  (t (list (cons 'mutual-recursion k)))))))))
+      (append kept
+              (if (member-equal (concatenate 'string n "/SPLIT") names) (list new) nil)
+              (dc-events (cdr evs) n new)))))
+
+(defun dc-parts (parts n new)
+  (if (atom parts) nil
+    (cons (cons (car (car parts)) (dc-events (cdr (car parts)) n new))
+          (dc-parts (cdr parts) n new))))
+
+(defun dc-defun (name ds)
+  (cond ((endp ds) nil)
+        ((equal (second (car ds)) (gsym name)) (car ds))
+        (t (dc-defun name (cdr ds)))))
+
+(defun dc-used-before (n evs)
+  ;; the names of the first event that mentions N before N is defined
+  (cond ((endp evs) nil)
+        ((member-equal n (ev-defun-names (car evs))) nil)
+        ((gsym-occurs (gsym n) (car evs)) (or (ev-defun-names (car evs)) (list (car evs))))
+        (t (dc-used-before n (cdr evs)))))
+
+(defun derive-check (parts id cx)
+  ;; (mv err parts gone): GONE, the names of the functions taken out
+  (let* ((n (tbl-name :rel id cx))
+         (ds (gc-defuns (part-events parts)))
+         (d (and n (dc-defun n ds)))
+         (s (and n (dc-defun (concatenate 'string n "/SPLIT") ds))))
+    (cond ((or (null d) (null s))
+           (mv (msg "derived check ~x0: no check variant and output variant" id) parts nil))
+          ((not (equal (len (third d)) (1+ (len (third s)))))
+           (mv (msg "derived check ~x0: the output variant does not take the check's inputs" id) parts nil))
+          (t (let* ((names (all-defun-names (part-events parts)))
+                    (gone (remove-equal n (dc-gone names n)))
+                    (missing (dc-missing-twins gone n names))
+                    (formals (third d))
+                    (new (mk-defun (second d) formals
+                                   (list 'equal (cons (second s) (butlast formals 1))
+                                         (list 'list (car (last formals))))))
+                    (new-parts (dc-parts parts n new))
+                    (evs (part-events new-parts))
+                    (left (intersection-equal gone (collect-gsyms evs nil)))
+                    (early (dc-used-before n evs)))
+               (cond (missing (mv (msg "derived check ~x0: rules the output variant drops: ~x1" id missing) parts nil))
+                     (left (mv (msg "derived check ~x0: functions of the check variant still called: ~x1" id left) parts nil))
+                     (early (mv (msg "derived check ~x0: called before the output variant, in ~x1" id early) parts nil))
+                     (t (mv nil new-parts gone))))))))
+
+(defun derive-checks (parts ids cx)
+  ;; (mv err parts report): REPORT, (id . number of functions taken out) each
+  (if (endp ids) (mv nil parts nil)
+    (mv-let (err parts gone) (derive-check parts (car ids) cx)
+      (if err (mv err parts nil)
+        (mv-let (err parts report) (derive-checks parts (cdr ids) cx)
+          (mv err parts (acons (car ids) (len gone) report)))))))
+
 (defun fty-idiom-2 (target frags vars icfg state)
+  (mv-let (dc-err dc-parts dc-report)
+    (derive-checks (cadr (member :parts (@ il2acl2-gen))) (dc-entries icfg)
+                   (third (cadr (member :prep (@ il2acl2-gen)))))
+  (if dc-err (mv dc-err state)
   (let* ((g (@ il2acl2-gen))
-         (parts (cadr (member :parts g)))
+         (parts dc-parts)
          (builtins (cadr (member :builtins g)))
          (prep (cadr (member :prep g)))
          (rt-names (cadr (member :rt-names g)))
@@ -1953,10 +2075,12 @@
                       (t
                        (let ((state (f-put-global 'il2acl2-gen
                                                   (list* :parts new-parts :events new-events
-                                                         :fty-kinds kinds g)
+                                                         :fty-kinds kinds
+                                                         :derived-checks dc-report g)
                                                   state)))
                          (prog2$
                           (progn$
+                          (cw "~%il2acl2 FTY: derived checks (relation . functions taken out): ~x0~%" dc-report)
                           (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
                           (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature or formals (~x2 helpers recorded)~%" n-inv n-guarded (len (cadr (member :helper-fns g))))
                           (cw "~%il2acl2 FTY: helper guards against the IL binders: ~x0 conjuncts agree, ~x1 counters, ~x2 ambiguous (the name has several types in its def or relation), ~x3 not checked; no mismatch~%"
@@ -1966,7 +2090,7 @@
                               (count-kind :rec kinds) (count-kind :alias kinds)
                               (count-kind :leaf kinds) (count-kind :params kinds) (len allevs)
                               (len anchored) (len dropped)))
-                          (write-idiom-package target clash rt-names state))))))))))))))
+                          (write-idiom-package target clash rt-names state))))))))))))))))
 
 (defun fty-idiom (target state)
   (mv-let (erp frags state) (read-list-file (tgt :fragments target) state)

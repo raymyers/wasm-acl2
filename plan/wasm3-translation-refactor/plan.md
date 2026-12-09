@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 "Remove the sources of length": L1 done, L2 next** (written 2026-12-09, at `c2827c1` plus the L1 commit). Per-session
+> **Status: in progress, T3 "Remove the sources of length": L1 and L2 done, L3 next** (written 2026-12-09, at `ce2c0ed` plus the L2 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -214,15 +214,50 @@
     failure kinds; 257 of 258 scripts identical to today's.
   - 3.0 tests on the idiom output unchanged; gates pass; today's output
     unchanged. No hypotheses added.
-- **Next action: L2 of T3 "Remove the sources of length"**, two
-  functions per relation (emit the computing one, derive the check),
-  then L3–L7 in the order of the task list. Read
-  `translate/idiom/NOTES.md`, [T3-case-match](notes/T3-case-match.md)
-  and [T3-shapes](notes/T3-shapes.md) first. Check each change:
-  - bodies with `notes/data/T3-shapes/body-equal.lsp` against the output
-    before the change (it takes two hours unless the 52 slow functions
-    are skipped: `(assign skip …)`);
-  - modes against `notes/data/T3-shapes/modes-shapes.lsp`;
+- **L2 is done: the check of `Step_read` is derived from its output
+  variant** ([T3-derived-check](notes/T3-derived-check.md)):
+  - `STEP_READ (config, instr*)` is `(equal (STEP_READ/SPLIT config) (list
+    instr*))` in the idiom output. The 103 rule functions of the check
+    variant and their 37 helpers go. The idiom config names the relation
+    (`:derived-check "Step_read"`); the translator refuses a relation
+    whose output variant lacks a rule.
+  - Non-blank lines 59,071 → 55,656 (`4_3` 9,795 → 6,380). Certifies in
+    10 min 22 s (17 min 32 s; `4_3` 89 s against 517 s). No function that
+    stays changes its mode (`:guards` 893 → 852, the 41 that went).
+  - Every other form of the output is textually unchanged, so every
+    function the drivers run is the same. Official suite: the run was
+    stopped by the user after about 40 minutes. 255 of 258 scripts had
+    finished, each identical command by command to today's output; 63,862
+    of the 63,865 commands that completed pass (3 `:TIME`). `call`,
+    `call_indirect` and `return_call_indirect` were still running.
+  - **For the user to know: the derived check is not the literal check.**
+    28 `Step_read` rules have the premise `otherwise`, which the
+    translator reads as the order of the rules. The literal check (in
+    today's output too) tries each rule on its own, so it accepts the
+    result of an `otherwise` rule where an earlier rule applies: for
+    `(REF.I31_NUM 5) (BR_ON_CAST 0 (REF ANY) (REF I31))` today's
+    `STEP_READ` accepts both `ref (BR 0)` and `ref`. The derived check
+    accepts the first only. Nothing calls the check (generated code,
+    drivers, tests, engine), so no result changes, and no test covers it.
+    Today's output is not changed.
+  - The other four relations with two variants (`Ref_ok`, `Val_ok`,
+    `Fieldval_ok`, `Externaddr_ok`) keep both: with subtyping they are
+    not functions of their inputs.
+  - Rule by rule, 62 of the 103 check rules are proved equal to the check
+    derived from their twin; the others differ off well-typed inputs
+    (`local.get` tests `VAL-P` of the given result) or ran out of time.
+  - 3.0 tests on the idiom output unchanged; gates pass; today's output
+    unchanged. No hypotheses added.
+- **Next action: L3 of T3 "Remove the sources of length"**, a helper per
+  use site (one shared helper per iterator), then L4–L7 in the order of
+  the task list. Read `translate/idiom/NOTES.md`,
+  [T3-shapes](notes/T3-shapes.md) and
+  [T3-derived-check](notes/T3-derived-check.md) first. Check each change:
+  - forms with `notes/data/T3-derived-check/forms-diff.py` against the
+    output before the change, and bodies that change with
+    `notes/data/T3-shapes/body-equal.lsp` (it takes two hours unless the
+    52 slow functions are skipped: `(assign skip …)`);
+  - modes against `notes/data/T3-derived-check/modes-derived.lsp`;
   - `make spec SPEC=3.0 STYLE=idiom` against `notes/data/T3-conformance/`
     (`compare.sh`): every script should give the same command results,
     `call_indirect` up to where it is cut off.
@@ -505,8 +540,17 @@
     proved equal to the old, 52 out of time, 65 program mode; official
     suite 63,935 of 63,946 as at S5; gates pass, today's output
     unchanged.
-  - [ ] L2. Two functions per relation (emit the computing one, derive
-    the check).
+  - [x] L2. Two functions per relation (emit the computing one, derive
+    the check). Done 2026-12-09
+    ([T3-derived-check](notes/T3-derived-check.md)) for `Step_read`, the
+    one relation of the five with two variants that is a function of its
+    inputs: `STEP_READ` is `(equal (STEP_READ/SPLIT config) (list
+    instr*))`, 140 functions go; non-blank lines 59,071 → 55,656;
+    certifies in 10 min 22 s (17 min 32 s); modes of the remaining
+    functions unchanged; all other forms textually unchanged; the derived
+    check differs from the literal one, which ignores `otherwise` (28
+    rules); official suite 255 of 258 scripts identical to today's (run stopped by the user; `call`, `call_indirect`, `return_call_indirect` unfinished); gates pass, today's output
+    unchanged.
   - [ ] L3. A helper per use site (one shared helper per iterator).
   - [ ] L4. Termination checked at run time (`%SIZE`) instead of a static
     measure.

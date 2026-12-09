@@ -1,0 +1,7 @@
+forms: old 4958 new 4678 ; only old 281 ; only new 1
+only old, by head: {'(%TRY-LOGIC-T': 23, '(%TRY-GUARDS-T': 140, '(%TRY-GUARDED-T': 118}
+only new, by head: {'(%TRY-GUARDED-T': 1}
+only old, not of the check variant of Step_read: []
+only old, defuns of rule functions STEP_READ/R-*: 103
+only old, defuns of helpers: 37
+NEW 4_3-execution_instructions.lisp (%TRY-GUARDED-T 20 (DEFUN STEP_READ (%A0 %A1) (DECLARE (IGNORABLE %A0 %A1)) (DECLARE (XARGS :GUARD (AND (CONFIG-P %A0) (INSTR-LIST-P %A1)))) (EQUAL (STEP_READ/SPLIT %A0) (LIST %A1))) :T-FIRST)
