@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3d second pass next (guard `T` first everywhere)** (written 2026-12-09, at `fda4010` plus the cross-check commit). Per-session
+> **Status: in progress, T3 S5 next (certify the idiom output, official test suite)** (written 2026-12-09, at `3abb188` plus the S3d second-pass commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -110,7 +110,7 @@
     `4_3` 582.7 s against 300.5 s, failed guarded attempts.
   - 3.0 tests on the idiom output unchanged (26/26, 46/46, 24/24); no
     hypotheses added.
-- **S3d, first pass done; stopped for a user decision**
+- **S3d, first pass** (helpers only; the second pass is below)
   ([T3-helper-guards](notes/T3-helper-guards.md)):
   - Iteration helpers (`/ITER`, `/ALL`, `/MAP`, `/UPTO`) get guards from
     the types of the rule's binders (283 helpers). They try guard `T`
@@ -134,35 +134,30 @@
     recorded types were closed (types left over in grammars and types,
     element variables that did not shadow, type parameters, attempts
     mixed in `crel-partial`); both outputs are byte-identical, gates pass.
-- **Next action: T3 S3d, guard `T` first for every function** (user
-  decision 2026-12-09: option 2 of T3-helper-guards, "Decision for the
-  user"). 40 of the 52 remaining losses are the `$SUBST_*` family and its
-  callers. Its guarded clique cannot verify, because `resulttype` =
-  `list(valtype)` and the generated `LIST-P` does not check elements, and
-  its guard-`T` fallback is blocked by callee signature guards
-  (`$SUBST_TYPEVAR`, then `$MINUS_RECS`, …).
-  - Do: every event with a guard goes out as `(%TRY-GUARDED-T 20 ev
-    :HELPER)` (or a renamed flag), so it first tries guard `T` and keeps
-    its signature guard only where guard `T` does not verify. Its
-    callers then get no obligation from a function that verifies with
-    `T`.
-  - Measure against S3d, from scratch and in the same run: modes
-    (`modes-diff.py` against `data/T3-helper-guards/modes-s3d.lsp` and
-    `T3-rule-guards/modes-s4.lsp`), how many of the 52 come back (the
-    `$SUBST` clique in particular), how many signature guards stay in
-    the logic (S3c: 414, `kept-guards.lsp`), and the time (S3d 21 min
-    30 s).
-  - Keep it if it wins back losses without losing verified functions;
-    if its cost or its effect on the kept guards is too much, report and
-    fall back to option 3 (accept the losses, go on to S5), recorded in
-    the note.
-  - Also open, and worth trying in the same pass if the clique still
-    fails: `%TRY-GUARDED-T` tries the guarded version without the `gz`
-    and measure alternatives (the clique is admitted only by `gz`).
-  - Gates as for S3d: `make check`, `check-3.0` with today's 3.0 output
-    unchanged (an rt change must not add a name: today's `package.lsp`
-    imports every rt name); the 3.0 tests on the idiom output
-    (`data/T3-fty-accessors/sem-tests/run.sh`).
+- **S3d is done: guard `T` first for every function** (second pass,
+  [T3-guard-t-first](notes/T3-guard-t-first.md); user decision 2026-12-09,
+  option 2, measured and kept):
+  - Every guarded event goes out as `(%TRY-GUARDED-T 20 ev :T-FIRST)`:
+    guard `T` first, then its signature or helper guard, then S3c's
+    fallback.
+  - Modes `:guards` 811 → 887 (76 gained, 0 lost; program mode
+    unchanged). Against S4, 127 gained, **0 lost**: all 52 remaining
+    losses are back, the `$SUBST_*` clique included. 24 functions are
+    verified for the first time (`$CLOS_*`, `$INST_*`, `EXPAND`,
+    `HEAPTYPE_SUB` rules).
+  - Cost: guards kept in the logic 453 → 118 (S3c's signature guards
+    416 → 101). The other guards stay in the text only. Certification
+    takes 27 min 59 s against 21 min 17 s for S3d, from scratch in the
+    same run (`4_3` 1,047 s against 714 s; `2_3` 62 s against 16 s).
+    Recorded for the user, who may still prefer option 3.
+  - 3.0 tests on the idiom output unchanged; gates pass; today's 3.0
+    output is byte-identical. No hypotheses added.
+  - Open, not tried: a prover step limit in place of the 20 s time limit
+    on failed attempts would cut the added time.
+- **Next action: T3 S5**: certify the new output and run the official test
+  suite on it (`make spec SPEC=3.0` against the idiom output, compared with
+  M4-conformance's 60,447 of 61,193). Read
+  [M4-conformance](../wasm3-translation/notes/M4-conformance.md) first.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -389,7 +384,7 @@
     lost), program mode unchanged; `Instr_ok` rules 32 → 51; 3.0 tests on
     the idiom output unchanged; certifies in 18 min 11 s (S4 12 min 34 s,
     same run); gates pass, today's output unchanged.
-  - [ ] S3d. Win back S3c's 63 losses: guards for helpers (iterators,
+  - [x] S3d. Win back S3c's 63 losses: guards for helpers (iterators,
     searches) and list types where a signature lacks one
     (T3-rule-guards finding 4). First pass done 2026-12-09
     ([T3-helper-guards](notes/T3-helper-guards.md)): 283 helpers get
@@ -403,8 +398,13 @@
     elements, guard `T` first for every function, or accept. Decided
     2026-12-09: **guard `T` first for every function** (option 2),
     measured before it is kept; else accept (option 3).
-  - [ ] S3d, second pass: guard `T` first for every function (Current
-    state, next action).
+  - [x] S3d, second pass: guard `T` first for every function. Done
+    2026-12-09 ([T3-guard-t-first](notes/T3-guard-t-first.md)): every
+    guarded event tries guard `T` first; modes `:guards` 811 → 887 (76
+    gained, 0 lost); against S4 127 gained, 0 lost (all 52 back, the
+    `$SUBST` clique included); guards kept in the logic 453 → 118;
+    certifies in 27 min 59 s (S3d 21 min 17 s, same run); 3.0 tests
+    unchanged; gates pass, today's output unchanged.
   - [x] S4. FTY accessors for rules on one typed value's fields (typing
     rules on an instruction, functions on records). Done 2026-12-08 for
     record reads, before S3c (user decision)

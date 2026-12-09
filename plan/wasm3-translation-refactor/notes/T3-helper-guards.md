@@ -4,8 +4,9 @@
   (win back S3c's 63 losses)
 - Date: 2026-12-09
 - Repo commit: `94e9024` plus the commit that adds this note
-- Status: first pass done; the user decided option 2 for the losses that
-  remain (finding 3, "Decision for the user"): S3d second pass next
+- Status: final. The user decided option 2 for the losses that remain
+  (finding 3, "Decision for the user"). The second pass is
+  [T3-guard-t-first](T3-guard-t-first.md): all 52 back, kept
 
 ## Summary
 

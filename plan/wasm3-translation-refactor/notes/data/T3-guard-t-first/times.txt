@@ -1,0 +1,28 @@
+# Certification per book of gen/wasm-3.0-idiom, -j 4, from scratch; both runs at the same time on a 10-core machine, 2026-12-09: S3d (worktree at 3abb188) | guard T first for every function
+0_1-aux_vars	1.180	1.108
+0_2-aux_num	1.055	1.014
+0_3-aux_seq	1.144	1.146
+1_1-syntax_values	8.069	7.858
+1_2-syntax_types	13.000	11.486
+1_3-syntax_instructions	85.666	83.576
+1_4-syntax_modules	15.201	15.622
+2_0-validation_contexts	33.956	35.817
+2_1-validation_types	10.961	16.575
+2_2-validation_subtyping	4.079	4.330
+2_3-validation_instructions	16.476	61.804
+2_4-validation_modules	6.341	7.836
+3_0-numerics_relaxed	4.024	4.126
+3_1-numerics_scalar	5.202	5.728
+3_2-numerics_vector	10.747	15.537
+4_0-execution_configurations	28.579	28.872
+4_1-execution_values	9.031	11.331
+4_2-execution_types	4.634	4.549
+4_3-execution_instructions	713.750	1047.362
+4_4-execution_modules	80.121	93.870
+5_1-binary_values	6.834	7.207
+5_2-binary_types	7.919	8.281
+5_3-binary_instructions	130.963	128.950
+5_4-binary_modules	68.149	65.110
+portcullis	0.253	0.253
+wasm3	6.037	5.857
+total wall (s)	1277	1679
