@@ -83,7 +83,7 @@
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::memoize)))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
         ;; config :termination lemmas go out as they are
-        ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::defthm)))
+        ((and (consp (car evs)) (member-eq (car (car evs)) (quote (acl2::defthm acl2::defthmd))))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
         ;; an event with a :guard (style :idiom, T3 S3c, S3d): first guard T,
         ;; which asks nothing of the callers (T3 S3d second pass: for every

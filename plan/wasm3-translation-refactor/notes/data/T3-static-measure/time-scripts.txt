@@ -1,0 +1,19 @@
+# sh ../T3-conformance/time-scripts.sh, STYLES=idiom, one script at a time
+# before L4 (data/T3-conformance/time-scripts.txt, idiom lines)
+none idiom real 5.84 user 6.19 s, 0 of 0 pass
+fac idiom real 7.87 user 8.18 s, 7 of 8 pass
+left-to-right idiom real 7.23 user 7.57 s, 96 of 96 pass
+br_table idiom real 8.99 user 9.33 s, 186 of 186 pass
+bulk-memory--memory_fill idiom real 163.07 user 165.62 s, 100 of 100 pass
+# pattern case only (label, handler, frame tests gone; ctxt-instrs test kept)
+none idiom real 5.37 user 5.61 s, 0 of 0 pass
+fac idiom real 5.78 user 6.10 s, 7 of 8 pass
+left-to-right idiom real 5.82 user 6.11 s, 96 of 96 pass
+br_table idiom real 7.79 user 8.07 s, 186 of 186 pass
+bulk-memory--memory_fill idiom real 109.93 user 112.56 s, 100 of 100 pass
+# pattern and split cases (no size test left in Step)
+none idiom real 5.63 user 5.91 s, 0 of 0 pass
+fac idiom real 5.78 user 5.92 s, 7 of 8 pass
+left-to-right idiom real 6.25 user 6.42 s, 96 of 96 pass
+br_table idiom real 8.44 user 8.59 s, 186 of 186 pass
+bulk-memory--memory_fill idiom real 91.88 user 93.51 s, 100 of 100 pass

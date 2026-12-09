@@ -1,0 +1,48 @@
+## fac, before L4
+           Self        Total        Cumul
+  Nr  Count     %  Count     %  Count     %    Calls  Function
+------------------------------------------------------------------------
+   1    147  47.0    444 141.9    147  47.0        -  WRT::%SIZE-ACC
+   2    118  37.7    118  37.7    265  84.7        -  SB-KERNEL:TWO-ARG-+
+   3     32  10.2     32  10.2    297  94.9        -  ACL2-COUNT
+   4      3   1.0      3   1.0    300  95.8        -  foreign function getrusage
+   5      2   0.6      2   0.6    302  96.5        -  WRT::%TAG-LO1
+   6      2   0.6      2   0.6    304  97.1        -  foreign function write
+   7      1   0.3      4   1.3    305  97.4        -  W3S::STEP_READ/SPLIT
+   8      1   0.3      1   0.3    306  97.8        -  W3S::STEP_PURE/SEARCH141
+## fac, pattern case only
+           Self        Total        Cumul
+  Nr  Count     %  Count     %  Count     %    Calls  Function
+------------------------------------------------------------------------
+   1     23  36.5     66 104.8     23  36.5        -  WRT::%SIZE-ACC
+   2     12  19.0     12  19.0     35  55.6        -  SB-KERNEL:TWO-ARG-+
+   3      9  14.3      9  14.3     44  69.8        -  foreign function _platform_memset
+   4      8  12.7      8  12.7     52  82.5        -  ACL2-COUNT
+   5      6   9.5      6   9.5     58  92.1        -  foreign function getrusage
+   6      2   3.2      2   3.2     60  95.2        -  foreign function __bzero
+   7      1   1.6      1   1.6     61  96.8        -  foreign function write
+   8      1   1.6      1   1.6     62  98.4        -  SB-IMPL::GET3
+## bulk-memory--memory_fill, before L4
+           Self        Total        Cumul
+  Nr  Count     %  Count     %  Count     %    Calls  Function
+------------------------------------------------------------------------
+   1  16229  58.3  16229  58.3  16229  58.3        -  foreign function getrusage
+   2   1787   6.4   5613  20.2  18016  64.8        -  WRT::%SIZE-ACC
+   3   1657   6.0   1657   6.0  19673  70.7        -  SB-KERNEL:TWO-ARG-+
+   4   1090   3.9   1091   3.9  20763  74.6        -  W3S::STEP_READ/SPLIT/R-LOAD-PACK-OOB
+   5    853   3.1    853   3.1  21616  77.7        -  (FLET SB-IMPL::FAST-NTHCDR :IN NTHCDR)
+   6    684   2.5    867   3.1  22300  80.2        -  TAKE
+   7    651   2.3    842   3.0  22951  82.5        -  APPEND
+   8    633   2.3    634   2.3  23584  84.8        -  W3S::STEP_READ/SPLIT/R-MEMORY.FILL-OOB
+## bulk-memory--memory_fill, pattern case only
+           Self        Total        Cumul
+  Nr  Count     %  Count     %  Count     %    Calls  Function
+------------------------------------------------------------------------
+   1   9182  59.3   9182  59.3   9182  59.3        -  foreign function getrusage
+   2    720   4.7    720   4.7   9902  64.0        -  W3S::STEP_READ/SPLIT/R-LOAD-PACK-OOB
+   3    596   3.9    596   3.9  10498  67.8        -  (FLET SB-IMPL::FAST-NTHCDR :IN NTHCDR)
+   4    473   3.1    666   4.3  10971  70.9        -  TAKE
+   5    452   2.9    625   4.0  11423  73.8        -  APPEND
+   6    417   2.7    417   2.7  11840  76.5        -  W3S::STEP_READ/SPLIT/R-MEMORY.FILL-OOB
+   7    403   2.6    403   2.6  12243  79.1        -  foreign function __pthread_sigmask
+   8    397   2.6    397   2.6  12640  81.7        -  W3S::STEP/R-STORE-PACK-OOB

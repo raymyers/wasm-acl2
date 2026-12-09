@@ -574,6 +574,242 @@
 
 (defun idiom-body (body formals) (idiom-top body formals nil))
 
+; --- Size tests decided statically (T3 L4) -----------------------------------
+;
+; Before a recursive call of a relation the compiler tests at run time that
+; the designated component got smaller (rec-size-check):
+;   (or (< (%size (nth i (list e0 ...))) (%size (nth i F)))
+;       (and (equal ... ...) (< (%size (list ...)) (%size (list F)))))
+; The test goes in two cases, where its first disjunct always holds.
+;
+; 1. Pattern: e_i is a variable that the CASE-MATCH pattern of the formal F
+;    binds strictly inside element i of F. The function is the same.
+; 2. Split: e_i is let-bound to (take (- (+ 1 J) K) (nthcdr K L)), with J, K,
+;    L and F formals (the search helper of a rule whose conclusion splits a
+;    sequence, Step/ctxt-instrs). The slice is smaller when it is not all of
+;    L and L is element i of F, which the helper cannot know, so its leading
+;    test gets what its caller has established:
+;      (integerp J) (<= K J) (true-listp L) (< J (len L)) (equal L (nth i F))
+;    The helper so differs on arguments its caller never passes.
+;
+; ACL2 checks both: the test is what the measure conjecture of the call
+; says, so the function is admitted without it only if it is a theorem
+; there. The proofs use the %SIZE lemmas at the head of the idiom output
+; (fty.lisp, size-lemmas) in the ground-zero theory that the events' wrappers
+; use for termination; the first function of such an event carries the hint.
+;
+; ENV has (v root . ops) for a variable V a pattern binds at the path OPS
+; (CAR / CDR from the root outward) of the formal ROOT, and (v :let . e) for
+; a variable let-bound to E (in E, variables bound to variables resolved).
+
+(defun pat-paths (pt root ops acc)
+  (cond ((gsym-p pt) (if (bang-gsym-p pt) acc (acons pt (cons root ops) acc)))
+        ((atom pt) acc)
+        ((eq (car pt) 'quote) acc)
+        (t (pat-paths (car pt) root (append ops (list 'car))
+                      (pat-paths (cdr pt) root (append ops (list 'cdr)) acc)))))
+
+(defun elt-path (k) (if (zp k) (list 'car) (cons 'cdr (elt-path (1- k)))))
+
+(defun strict-prefix-p (p q)
+  (cond ((endp p) (consp q))
+        ((endp q) nil)
+        (t (and (equal (car p) (car q)) (strict-prefix-p (cdr p) (cdr q))))))
+
+(defun mentions-any (vs x)
+  (cond ((gsym-p x) (and (member-equal x vs) t))
+        ((atom x) nil)
+        (t (or (mentions-any vs (car x)) (mentions-any vs (cdr x))))))
+
+(defun unbind (vs env)
+  ;; ENV without what the new bindings of VS make stale
+  (cond ((endp env) nil)
+        ((or (member-equal (car (car env)) vs)
+             (member-equal (cadr (car env)) vs)
+             (and (eq (cadr (car env)) :let) (mentions-any vs (cddr (car env)))))
+         (unbind vs (cdr env)))
+        (t (cons (car env) (unbind vs (cdr env))))))
+
+(defun let-value (v env)
+  (let ((b (and (gsym-p v) (assoc-equal v env))))
+    (and b (eq (cadr b) :let) (cddr b))))
+
+(defun resolve-vars (x env)
+  (cond ((gsym-p x) (let ((e (let-value x env))) (if (gsym-p e) e x)))
+        ((atom x) x)
+        ((eq (car x) 'quote) x)
+        (t (cons (resolve-vars (car x) env) (resolve-vars (cdr x) env)))))
+
+(defun size-test-parts (x)
+  ;; (i e f) of the size test X, or nil
+  (and (true-listp x) (= (len x) 3) (eq (car x) 'or)
+       (let ((lt (second x)) (sz (gsym "%SIZE")))
+         (and (true-listp lt) (= (len lt) 3) (eq (car lt) '<)
+              (let ((a (second lt)) (b (third lt)))
+                (and (true-listp a) (= (len a) 2) (equal (car a) sz)
+                     (true-listp b) (= (len b) 2) (equal (car b) sz)
+                     (let ((na (second a)) (nb (second b)))
+                       (and (true-listp na) (= (len na) 3) (eq (car na) 'nth) (natp (second na))
+                            (true-listp nb) (= (len nb) 3) (eq (car nb) 'nth)
+                            (equal (second nb) (second na))
+                            (gsym-p (third nb))
+                            (true-listp (third na)) (eq (car (third na)) 'list)
+                            (< (second na) (len (cdr (third na))))
+                            (gsym-p (nth (second na) (cdr (third na))))
+                            (list (second na) (nth (second na) (cdr (third na))) (third nb))))))))))
+
+(defun static-size-test (x formals env)
+  ;; nil, or what lets the size test X go: (:pattern) or (:split j k l i f)
+  (let ((p (size-test-parts x)))
+    (and p
+         (let* ((i (first p)) (e (second p)) (f (third p))
+                (b (assoc-equal e env)))
+           (cond ((null b) nil)
+                 ((eq (cadr b) :let)
+                  (let ((v (cddr b)))
+                    (case-match v
+                      (('take ('- ('+ 1 j) k) ('nthcdr k2 l))
+                       (and (equal k k2) (gsym-p j) (gsym-p k) (gsym-p l)
+                            (member-equal j formals) (member-equal k formals)
+                            (member-equal l formals) (member-equal f formals)
+                            (list :split j k l i f)))
+                      (& nil))))
+                 ((and (equal (cadr b) f) (strict-prefix-p (elt-path i) (cddr b)))
+                  (list :pattern))
+                 (t nil))))))
+
+(defun let-vars (binds)
+  (if (atom binds) nil (cons (car (car binds)) (let-vars (cdr binds)))))
+
+(defun exec-req (e env)
+  ;; E, resolved, applies a generated function to a prefix (take ...): the
+  ;; proof of a split needs to run it on the empty prefix
+  (and (true-listp e) (= (len e) 2) (gsym-p (car e))
+       (let ((v (let-value (second e) env)))
+         (and (consp v) (eq (car v) 'take) (list (list :exec (car e)))))))
+
+(mutual-recursion
+ (defun sst (x formals env)
+   ;; (mv term reqs): X without the size tests decided statically, and why
+   (cond ((or (atom x) (gsym-p x) (member-equal (car x) '(quote declare))) (mv x nil))
+         ((and (eq (car x) 'case-match) (consp (cdr x)))
+          (mv-let (arms d) (sst-arms (cddr x) (cadr x) formals env)
+            (mv (list* 'case-match (cadr x) arms) d)))
+         ((and (eq (car x) 'and) (true-listp x))
+          (mv-let (ts d) (sst-tests (cdr x) formals env)
+            (mv (cond ((null ts) t) ((null (cdr ts)) (car ts)) (t (cons 'and ts))) d)))
+         ((and (member-equal (car x) '(let let*)) (true-listp x) (consp (cdr x)))
+          (mv-let (bs d1 env1) (sst-binds (cadr x) (eq (car x) 'let*) formals env env)
+            (mv-let (body d2) (sst-list (cddr x) formals env1)
+              (mv (list* (car x) bs body) (union-equal d1 d2)))))
+         (t (mv-let (l d) (sst-list (cdr x) formals env) (mv (cons (car x) l) d)))))
+ (defun sst-tests (ts formals env)
+   (if (atom ts) (mv nil nil)
+     (let ((why (static-size-test (car ts) formals env)))
+       (if why
+           (mv-let (r d) (sst-tests (cdr ts) formals env) (mv r (add-to-set-equal why d)))
+         (mv-let (a d1) (sst (car ts) formals env)
+           (mv-let (r d2) (sst-tests (cdr ts) formals env)
+             (mv (cons a r) (union-equal d1 d2))))))))
+ (defun sst-binds (bs seq formals env0 env)
+   ;; (mv bindings reqs env): ENV0 is where the values are read (ENV for LET*)
+   (if (atom bs) (mv bs nil env)
+     (let ((v (car (car bs))))
+       (mv-let (e d1) (sst (cadr (car bs)) formals env0)
+         (let* ((val0 (resolve-vars e env0))
+                (val (or (let-value val0 env0) val0))
+                (env1 (acons v (cons :let val) (unbind (list v) env))))
+           (mv-let (r d2 env2) (sst-binds (cdr bs) seq formals (if seq env1 env0) env1)
+             (mv (cons (list v e) r) (union-equal (exec-req val env0) (union-equal d1 d2)) env2)))))))
+ (defun sst-arms (arms subject formals env)
+   (if (atom arms) (mv arms nil)
+     (let* ((arm (car arms))
+            (env1 (unbind (pat-vars (car arm)) env))
+            (env2 (if (member-equal subject formals)
+                      (pat-paths (car arm) subject nil env1)
+                    env1)))
+       (mv-let (body d1) (sst-list (cdr arm) formals env2)
+         (mv-let (r d2) (sst-arms (cdr arms) subject formals env)
+           (mv (cons (cons (car arm) body) r) (union-equal d1 d2)))))))
+ (defun sst-list (l formals env)
+   (if (atom l) (mv l nil)
+     (mv-let (a d1) (sst (car l) formals env)
+       (mv-let (r d2) (sst-list (cdr l) formals env)
+         (mv (cons a r) (union-equal d1 d2)))))))
+
+(defun split-tests (reqs)
+  (cond ((endp reqs) nil)
+        ((eq (car (car reqs)) :split)
+         (let* ((r (cdr (car reqs))) (j (first r)) (k (second r)) (l (third r)))
+           (append (list (list 'integerp j) (list '<= k j) (list 'true-listp l)
+                         (list '< j (list 'len l))
+                         (list 'equal l (list 'nth (fourth r) (fifth r))))
+                   (split-tests (cdr reqs)))))
+        (t (split-tests (cdr reqs)))))
+
+(defun exec-runes (reqs)
+  (cond ((endp reqs) nil)
+        ((eq (car (car reqs)) :exec)
+         (cons (list :executable-counterpart (cadr (car reqs))) (exec-runes (cdr reqs))))
+        (t (exec-runes (cdr reqs)))))
+
+(defun only-pattern-reqs (reqs)
+  (cond ((endp reqs) nil)
+        ((member-eq (car (car reqs)) '(:split :exec)) (only-pattern-reqs (cdr reqs)))
+        (t (cons (car reqs) (only-pattern-reqs (cdr reqs))))))
+
+(defun sst-defun (d)
+  ;; (mv defun reqs)
+  (if (and (true-listp d) (<= 4 (len d)) (eq (car d) 'defun) (gsym-list-p (third d)) (true-listp (third d)))
+      (mv-let (body reqs) (sst (car (last d)) (third d) nil)
+        (let ((ts (split-tests reqs)))
+          (cond ((null reqs) (mv d nil))
+                ((null ts) (mv (append (butlast d 1) (list body)) (only-pattern-reqs reqs)))
+                ((and (true-listp body) (= (len body) 4) (eq (car body) 'if)
+                      (true-listp (second body)) (eq (car (second body)) 'and))
+                 (mv (append (butlast d 1)
+                             (list (list 'if (append (second body) ts) (third body) (fourth body))))
+                     reqs))
+                ;; a split with nowhere to put its tests: the tests stay
+                (t (mv-let (body reqs) (sst (car (last d)) nil nil)
+                     (mv (if reqs (append (butlast d 1) (list body)) d) reqs))))))
+    (mv d nil)))
+
+(defun sst-defuns (ds)
+  (if (atom ds) (mv ds nil)
+    (mv-let (d d1) (sst-defun (car ds))
+      (mv-let (r d2) (sst-defuns (cdr ds))
+        (mv (cons d r) (union-equal d1 d2))))))
+
+(defun size-hint-decl (reqs)
+  (list 'declare
+        (list 'xargs :hints
+              (list (list "Goal" :in-theory
+                          (list 'union-theories
+                                (list 'set-difference-theories
+                                      (list 'theory (list 'quote 'acl2::ground-zero))
+                                      (list 'quote '((:definition take) (:definition nthcdr) (:definition len))))
+                                (list 'quote
+                                      (append
+                                       (list (gsym "%OM-O<") (gsym "%OM-O-P") (gsym "%OM3-O<") (gsym "%OM3-O-P")
+                                             (list :type-prescription (gsym "%SIZE"))
+                                             (gsym "%SIZE-CAR") (gsym "%SIZE-CDR")
+                                             (gsym "%SIZE-SPLIT-1") (gsym "%SIZE-SPLIT-0")
+                                             (gsym "%TAKE-0") (gsym "%NTHCDR-0"))
+                                       (exec-runes reqs)))))))))
+
+(defun with-size-hint (d reqs)
+  ;; the hint after the formals of defun D
+  (list* 'defun (second d) (third d) (size-hint-decl reqs) (cdddr d)))
+
+(defun sst-event (ev)
+  (cond ((and (consp ev) (eq (car ev) 'defun))
+         (mv-let (d reqs) (sst-defun ev) (if reqs (with-size-hint d reqs) ev)))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion) (consp (cdr ev)))
+         (mv-let (ds reqs) (sst-defuns (cdr ev))
+           (if reqs (list* 'mutual-recursion (with-size-hint (car ds) reqs) (cdr ds)) ev)))
+        (t ev)))
+
 ; --- Events ----------------------------------------------------------------
 
 (defun idiom-defun (d)
@@ -592,8 +828,11 @@
  (defun idiom-events (evs)
    (if (endp evs) nil (cons (idiom-event (car evs)) (idiom-events (cdr evs))))))
 
+(defun sst-events (evs)
+  (if (endp evs) nil (cons (sst-event (car evs)) (sst-events (cdr evs)))))
+
 (defun idiom-parts (parts)
   ;; parts: ((file . events) ...)
   (if (endp parts) nil
-    (cons (cons (car (car parts)) (idiom-events (cdr (car parts))))
+    (cons (cons (car (car parts)) (sst-events (idiom-events (cdr (car parts)))))
           (idiom-parts (cdr parts)))))

@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 "Remove the sources of length": L1 and L2 done, L3 next** (written 2026-12-09, at `ce2c0ed` plus the L2 commit). Per-session
+> **Status: in progress, T3 "Remove the sources of length": L1, L2 and L4 done, L3 next** (written 2026-12-09, at `4093d1a` plus the L4 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -248,8 +248,35 @@
     (`local.get` tests `VAL-P` of the given result) or ran out of time.
   - 3.0 tests on the idiom output unchanged; gates pass; today's output
     unchanged. No hypotheses added.
+- **L4 is done for `Step`, out of order, at the user's request** (the L
+  item expected to speed up the test suite;
+  [T3-static-measure](notes/T3-static-measure.md)).
+  - The four run-time size tests of `Step` (`ctxt-instrs`, `ctxt-label`,
+    `ctxt-handler`, `ctxt-frame`) are gone from the idiom output. Three
+    go because the `case-match` pattern already says the part is smaller;
+    ACL2 checks that by admitting the function. The fourth needs five
+    more conjuncts in the leading test of the helper `STEP/SEARCH21`
+    (what its caller has established).
+  - ACL2 proves the new `Step` equal to the old one on every input
+    (`notes/data/T3-static-measure/same.lsp`). The helper differs only on
+    arguments its caller never passes.
+  - Lines 55,656 → 55,716: twelve lemmas about `%SIZE` at the head of
+    `0_1`. Modes unchanged. Certification 10 min 35 s.
+  - Official suite: 64,013 of 64,018 commands pass, and for the first
+    time every script finishes (today's output: 63,937 of 63,949, 6
+    `:TIME`, `call_indirect` killed). 255 scripts are identical to
+    today's; `call`, `call_indirect` and `return_call_indirect` differ
+    only where today's times out. The run still takes an hour, set by
+    `call`. Most scripts gain little (`memory_fill` 163 s → 92 s, `fac`
+    2 s → 0.2 s after loading).
+  - What costs time now is sequences and memories as lists (`TAKE`,
+    `APPEND`, garbage collection), which no L item changes. L5 and L6
+    (dispatch) do not show in the profiles, so they were not done for
+    speed.
+  - 30 size tests remain in other relations (`2_3` 18, `4_1` 7, `2_4` 4,
+    `2_1` 1); not measured whether they matter.
 - **Next action: L3 of T3 "Remove the sources of length"**, a helper per
-  use site (one shared helper per iterator), then L4–L7 in the order of
+  use site (one shared helper per iterator), then L5–L7 in the order of
   the task list. Read `translate/idiom/NOTES.md`,
   [T3-shapes](notes/T3-shapes.md) and
   [T3-derived-check](notes/T3-derived-check.md) first. Check each change:
@@ -552,8 +579,17 @@
     rules); official suite 255 of 258 scripts identical to today's (run stopped by the user; `call`, `call_indirect`, `return_call_indirect` unfinished); gates pass, today's output
     unchanged.
   - [ ] L3. A helper per use site (one shared helper per iterator).
-  - [ ] L4. Termination checked at run time (`%SIZE`) instead of a static
-    measure.
+  - [x] L4. Termination checked at run time (`%SIZE`) instead of a static
+    measure. Done 2026-12-09 for `Step`
+    ([T3-static-measure](notes/T3-static-measure.md)): its four run-time
+    size tests are gone; ACL2 proves the new `Step` equal to the old one
+    on every input; the search helper of `ctxt-instrs` has five more
+    conjuncts in its leading test; lines 55,656 → 55,716 (twelve `%SIZE`
+    lemmas); modes unchanged; official suite 64,013 of 64,018, every
+    script finishes for the first time, 255 scripts identical to today's
+    and the other three better only; `memory_fill` 163 s → 92 s; gates
+    pass, today's output unchanged. 30 size tests remain in other
+    relations (validation, values), not done.
   - [ ] L5. Grammar alternatives tried in turn (dispatch on the opcode
     byte). Since L1 the alternatives are a flat `or`, which removed the
     length (binary instructions 34,976 → 10,296 lines); the dispatch

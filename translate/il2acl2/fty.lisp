@@ -1889,9 +1889,63 @@
                             (list 'and (list 'consp x)
                                   (list 'equal (list 'len (list 'cdr x)) (list '1- n)))))))))
 
+;; T3 L4 (idiom.lisp, "Size tests decided statically"): the %SIZE of a part
+;; and of a slice of a value, for the termination proofs of the functions
+;; whose run-time size test went. Only %SIZE-CAR and %SIZE-CDR are enabled.
+(defun gsym-tmpl (x names)
+  (cond ((and (symbolp x) (member-eq x names)) (gsym (symbol-name x)))
+        ((atom x) x)
+        (t (cons (gsym-tmpl (car x) names) (gsym-tmpl (cdr x) names)))))
+
+(defun size-lemmas ()
+  (gsym-tmpl
+   '((defthm %size-car (implies (consp l) (< (%size (car l)) (%size l)))
+       :hints (("Goal" :in-theory (enable %size))) :rule-classes :linear)
+     (defthm %size-cdr (implies (consp l) (< (%size (cdr l)) (%size l)))
+       :hints (("Goal" :in-theory (enable %size))) :rule-classes :linear)
+     (defthm %size-take-nthcdr
+       (implies (and (natp n) (<= n (len l)))
+                (equal (+ (%size (take n l)) (%size (nthcdr n l))) (%size l)))
+       :hints (("Goal" :in-theory (enable %size))) :rule-classes nil)
+     (defthm %len-nthcdr
+       (implies (and (natp k) (<= k (len l))) (equal (len (nthcdr k l)) (- (len l) k)))
+       :rule-classes nil)
+     (defthm %nthcdr-nthcdr
+       (implies (and (natp a) (natp b)) (equal (nthcdr a (nthcdr b l)) (nthcdr (+ a b) l)))
+       :rule-classes nil)
+     (defthm %size-take-pos (implies (posp k) (< 0 (%size (take k l))))
+       :hints (("Goal" :in-theory (enable %size) :expand ((take k l)))) :rule-classes nil)
+     (defthm %size-consp-pos (implies (consp l) (< 0 (%size l)))
+       :hints (("Goal" :in-theory (enable %size))) :rule-classes nil)
+     (defthm %true-listp-nthcdr (implies (true-listp l) (true-listp (nthcdr n l)))
+       :rule-classes nil)
+     (defthmd %size-split-1
+       (implies (and (natp k) (natp j) (<= k j) (< j (len l)) (case-split (< 0 k)))
+                (< (%size (take (+ 1 (- k) j) (nthcdr k l))) (%size l)))
+       :hints (("Goal" :in-theory (disable take nthcdr len)
+                :use ((:instance %size-take-nthcdr (n k))
+                      (:instance %size-take-nthcdr (n (- (+ 1 j) k)) (l (nthcdr k l)))
+                      %len-nthcdr %size-take-pos
+                      (:instance %nthcdr-nthcdr (a (- (+ 1 j) k)) (b k)))))
+       :rule-classes :linear)
+     (defthmd %size-split-0
+       (implies (and (natp j) (< j (len l)) (true-listp l) (nthcdr (+ 1 j) l))
+                (< (%size (take (+ 1 j) l)) (%size l)))
+       :hints (("Goal" :in-theory (disable take nthcdr len)
+                :use ((:instance %size-take-nthcdr (n (+ 1 j)))
+                      (:instance %size-consp-pos (l (nthcdr (+ 1 j) l)))
+                      (:instance %true-listp-nthcdr (n (+ 1 j))))))
+       :rule-classes :linear)
+     (defthmd %take-0 (equal (take 0 l) nil))
+     (defthmd %nthcdr-0 (equal (nthcdr 0 l) l)))
+   '(l k j n a b %size %size-car %size-cdr %size-take-nthcdr %len-nthcdr %nthcdr-nthcdr
+       %size-take-pos %size-consp-pos %true-listp-nthcdr %size-split-1 %size-split-0
+       %take-0 %nthcdr-0)))
+
 (defun with-len-lemma (parts)
   (if (endp parts) parts
-    (cons (cons (car (car parts)) (cons (len-lemma) (cdr (car parts)))) (cdr parts))))
+    (cons (cons (car (car parts)) (cons (len-lemma) (append (size-lemmas) (cdr (car parts)))))
+          (cdr parts))))
 
 ;; --- Derived checks (T3 L2, notes/T3-derived-check.md) ----------------------
 ;;
