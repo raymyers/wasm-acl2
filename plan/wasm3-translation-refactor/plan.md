@@ -38,7 +38,9 @@
     CL's in ACL2 8.8).
   - A tree with certificates made by 8.7 fails to build: remove them first
     (T0-switch §3 has the command; not the top-level `make clean`, which
-    deletes tracked `*.out` files). The main tree still has them.
+    deletes tracked `*.out` files). The main tree's `translate/` was
+    recertified under master during T3 (`gen/wasm-3.0`, `gen/wasm-3.0-idiom`,
+    the 3.0 tests).
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
 - **Next action: T3 S3, rule heads as `case-match` patterns** over the same
@@ -68,6 +70,26 @@
   - Hazard: cert.pl does not see changes to `package-fty.lsp`; after a change
     to the FTY package, remove the idiom output's certificates.
   - No hypotheses were added; no equality theorems (user decision).
+  - To start S3:
+    - Run `make gen SPEC=3.0` (or `check-3.0`) first: `make gen SPEC=3.0
+      STYLE=idiom` needs today's output for the witnesses.
+    - The main design point is the order. `syntax.lisp` includes the whole
+      idiom book. Its 89 calls to generated functions (leaf recognizers,
+      and the helpers and `$` functions in `:require`s) are defined in six
+      parts: `0_1-aux_vars`, `1_1`–`1_3` (syntax), `3_0-numerics_relaxed`
+      (`relaxed2`, `relaxed4`) and `5_1-binary_values` (`castop`, `code`,
+      `memidxop`, `nopt`, `startopt`). Rules sit between those parts. So
+      for rules to use the types, the FTY events must go into the parts at
+      their IL position (or the types split by part), not stay one book
+      after `wasm3`.
+    - Package: the rules are in `W3S` and the types in `W3SF`. Either `W3S`
+      imports the FTY names, or the generated recognizers go and the types
+      take their names.
+    - Target style: `translate/idiom/sample.lisp` (the `case-match` rules)
+      and [T2-fty-rules](notes/T2-fty-rules.md).
+    - Gates: `make check`, `check-3.0`, with today's 3.0 output unchanged.
+      The idiom output is not in a gate: certify it with `cert.pl
+      gen/wasm-3.0-idiom/syntax` (about 7 min from scratch).
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
