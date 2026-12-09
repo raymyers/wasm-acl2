@@ -578,7 +578,10 @@
     check differs from the literal one, which ignores `otherwise` (28
     rules); official suite 255 of 258 scripts identical to today's (run stopped by the user; `call`, `call_indirect`, `return_call_indirect` unfinished); gates pass, today's output
     unchanged.
-  - [ ] L3. A helper per use site (one shared helper per iterator).
+  - [x] L3. A helper per use site (one shared helper per iterator). Done
+    2026-12-09 ([T3-tidy](notes/T3-tidy.md)): 178 of 434 helpers had the
+    definition of an earlier one and go; the shared helper keeps the name
+    of its first use.
   - [x] L4. Termination checked at run time (`%SIZE`) instead of a static
     measure. Done 2026-12-09 for `Step`
     ([T3-static-measure](notes/T3-static-measure.md)): its four run-time
@@ -597,7 +600,11 @@
   - [ ] L6. Rules of a relation tried in turn (dispatch a typing relation
     on the instruction's tag, a `case` with the patterns in each arm; no
     FTY needed; from the S4 decision).
-  - [ ] L7. Small repeats.
+  - [x] L7. Small repeats. Done 2026-12-09 ([T3-tidy](notes/T3-tidy.md)):
+    unused and alias bindings and `IGNORABLE` declarations go. With L3:
+    lines 55,716 → 45,543; all 1,939 old functions equal to their
+    successors (943 textually, 996 after beta-reduction, checked without
+    the prover); modes unchanged; gates pass.
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
   user decision 2026-12-08).

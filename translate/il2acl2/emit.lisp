@@ -881,6 +881,11 @@
 ; --- Phase 2 -----------------------------------------------------------
 
 ; Runs with the target's package current (symbols print unqualified).
+(defun shared-strings (al)
+  (if (endp al) nil
+    (cons (concatenate 'string (cdr (car (car al))) " " (cdr (cdr (car al))))
+          (shared-strings (cdr al)))))
+
 (defun gen-phase2 (state)
   (let* ((g (@ il2acl2-gen))
          (events (cadr (member :events g)))
@@ -901,6 +906,7 @@
          (specialized (cadr (member :specialized g)))
          (ho-dropped (cadr (member :ho-dropped g)))
          (derived-checks (cadr (member :derived-checks g)))
+         (shared-helpers (cadr (member :shared-helpers g)))
          (pkg (tgt :pkg target))
          (header
           (append
@@ -968,6 +974,12 @@
                              "; its inputs, so its check variant R is (equal (R/SPLIT inputs) (list output))"
                              "; and has no rule functions of its own:")
                        (comment-lines ";   " (list (join-words (strip-cars derived-checks)))))
+             nil)
+           ;; style :idiom (T3 L3; idiom.lisp, share-helpers)
+           (if shared-helpers
+               (append (list ";" "; Shared helpers: a generated helper with the definition of an earlier one"
+                             "; is not emitted, and its callers call the earlier one (gone kept):")
+                       (comment-lines ";   " (shared-strings (reverse shared-helpers))))
              nil)
            (list ";" "; Not translated yet:")
            (comment-lines ";   " (skipped-summary skipped))

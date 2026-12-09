@@ -2113,6 +2113,7 @@
             (mv-let (anchored aerrs) (anchor-units units (def-sites parts 0 nil) cx)
               (mv-let (new-parts n-guarded)
                 (guarded-parts (splice-parts parts 0 recs anchored) (cadr (member :fn-types g)) pmap cx 0)
+              (mv-let (new-parts shared) (share-helpers (tidy-parts new-parts))
               (let* (
                      (new-parts (with-len-lemma new-parts))
                      (new-events (part-events new-parts))
@@ -2130,11 +2131,12 @@
                        (let ((state (f-put-global 'il2acl2-gen
                                                   (list* :parts new-parts :events new-events
                                                          :fty-kinds kinds
-                                                         :derived-checks dc-report g)
+                                                         :derived-checks dc-report :shared-helpers shared g)
                                                   state)))
                          (prog2$
                           (progn$
                           (cw "~%il2acl2 FTY: derived checks (relation . functions taken out): ~x0~%" dc-report)
+                          (cw "~%il2acl2 FTY: ~x0 helpers shared with an earlier one of the same body~%" (len shared))
                           (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
                           (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature or formals (~x2 helpers recorded)~%" n-inv n-guarded (len (cadr (member :helper-fns g))))
                           (cw "~%il2acl2 FTY: helper guards against the IL binders: ~x0 conjuncts agree, ~x1 counters, ~x2 ambiguous (the name has several types in its def or relation), ~x3 not checked; no mismatch~%"
@@ -2144,7 +2146,7 @@
                               (count-kind :rec kinds) (count-kind :alias kinds)
                               (count-kind :leaf kinds) (count-kind :params kinds) (len allevs)
                               (len anchored) (len dropped)))
-                          (write-idiom-package target clash rt-names state))))))))))))))))
+                          (write-idiom-package target clash rt-names state)))))))))))))))))
 
 (defun fty-idiom (target state)
   (mv-let (erp frags state) (read-list-file (tgt :fragments target) state)

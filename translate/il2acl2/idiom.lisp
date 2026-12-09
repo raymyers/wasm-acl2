@@ -836,3 +836,330 @@
   (if (endp parts) nil
     (cons (cons (car (car parts)) (sst-events (idiom-events (cdr (car parts)))))
           (idiom-parts (cdr parts)))))
+
+; --- Bindings that say nothing (T3 L7) ---------------------------------------
+;
+; The compiler binds a fresh variable for every intermediate value and
+; declares all of them ignorable:
+;   (let* ((%t7 (cdr %s)) (%t8 %t7) (%t9 (gram/bu32 %t8)))
+;     (declare (ignorable %t7 %t8 %t9)) ...)
+; Here, for LET and LET*:
+; - a binding whose variable is not used goes;
+; - a temporary bound to a variable is replaced by that variable;
+; - a temporary whose value gets the IL's name further in, (x %t7), takes
+;   that name where it is bound;
+; - the IGNORABLE declarations go (every variable left is used), and of a
+;   function's formals only the unused ones stay declared.
+; Each is a renaming or the removal of an unused binding: the value of the
+; body is the same. A substitution that a binder in between would capture
+; is not made. A function with a form this pass does not know (MV-LET,
+; LAMBDA) is left alone.
+
+(defun temp-gsym-p (x)
+  (and (gsym-p x) (stringp (cdr x)) (< 2 (length (cdr x)))
+       (eql (char (cdr x) 0) #\%) (eql (char (cdr x) 1) #\T)
+       (digit-char-p (char (cdr x) 2))))
+
+(defun term-head-p (x) (or (atom x) (gsym-p x)))
+
+(mutual-recursion
+ (defun tfv (x)
+   ;; the free variables of term X
+   (cond ((gsym-p x) (list x))
+         ((atom x) nil)
+         ((member-equal (car x) '(quote declare)) nil)
+         ((and (member-equal (car x) '(let let*)) (consp (cdr x)))
+          (tfv-let (cadr x) (eq (car x) 'let*) (tfv-list (cddr x))))
+         ((and (eq (car x) 'case-match) (consp (cdr x)))
+          (union-equal (tfv (cadr x)) (tfv-arms (cddr x))))
+         ((term-head-p (car x)) (tfv-list (cdr x)))
+         (t (tfv-list x))))
+ (defun tfv-list (l)
+   (if (atom l) nil (union-equal (tfv (car l)) (tfv-list (cdr l)))))
+ (defun tfv-let (bs seq body-fv)
+   (cond ((atom bs) body-fv)
+         (seq (union-equal (tfv (cadr (car bs)))
+                           (remove-equal (car (car bs)) (tfv-let (cdr bs) seq body-fv))))
+         (t (union-equal (tfv-list (acl2::strip-cadrs bs))
+                         (set-difference-equal body-fv (strip-cars bs))))))
+ (defun tfv-arms (arms)
+   (if (atom arms) nil
+     (union-equal (union-equal (pat-bangs (car (car arms)))
+                               (set-difference-equal (tfv-list (cdr (car arms)))
+                                                     (pat-vars (car (car arms)))))
+                  (tfv-arms (cdr arms))))))
+
+(mutual-recursion
+ (defun subst-free (v w x)
+   ;; (mv ok term): X with W for the free occurrences of variable V; not ok
+   ;; when a binder of W in X would capture one
+   (cond ((gsym-p x) (mv t (if (equal x v) w x)))
+         ((atom x) (mv t x))
+         ((member-equal (car x) '(quote declare)) (mv t x))
+         ((and (member-equal (car x) '(let let*)) (consp (cdr x)))
+          (mv-let (ok bs rest) (subst-free-let v w (cadr x) (eq (car x) 'let*) (strip-cars (cadr x)) (cddr x))
+            (mv ok (list* (car x) bs rest))))
+         ((and (eq (car x) 'case-match) (consp (cdr x)))
+          (mv-let (ok1 s) (subst-free v w (cadr x))
+            (mv-let (ok2 arms) (subst-free-arms v w (cddr x))
+              (mv (and ok1 ok2) (list* 'case-match s arms)))))
+         ((term-head-p (car x))
+          (mv-let (ok l) (subst-free-list v w (cdr x)) (mv ok (cons (car x) l))))
+         (t (subst-free-list v w x))))
+ (defun subst-free-list (v w l)
+   (if (atom l) (mv t l)
+     (mv-let (ok1 a) (subst-free v w (car l))
+       (mv-let (ok2 r) (subst-free-list v w (cdr l))
+         (mv (and ok1 ok2) (cons a r))))))
+ (defun subst-free-let (v w bs seq all-vars rest)
+   ;; (mv ok bindings rest): REST is the declarations and the body
+   (cond ((atom bs)
+          (cond ((and (not seq) (member-equal v all-vars)) (mv t bs rest))
+                ((and (not seq) (member-equal w all-vars) (member-equal v (tfv-list rest))) (mv nil bs rest))
+                (t (mv-let (ok r) (subst-free-list v w rest) (mv ok bs r)))))
+         (t (mv-let (ok1 e) (subst-free v w (cadr (car bs)))
+              (let ((b (list (car (car bs)) e)))
+                (cond ((and seq (equal (car (car bs)) v)) (mv ok1 (cons b (cdr bs)) rest))
+                      ((and seq (equal (car (car bs)) w)
+                            (member-equal v (tfv-let (cdr bs) t (tfv-list rest))))
+                       (mv nil bs rest))
+                      (t (mv-let (ok2 r rest2) (subst-free-let v w (cdr bs) seq all-vars rest)
+                           (mv (and ok1 ok2) (cons b r) rest2)))))))))
+ (defun subst-free-arms (v w arms)
+   (if (atom arms) (mv t arms)
+     (let* ((arm (car arms)) (pvs (pat-vars (car arm)))
+            (pat (if (member-equal v (pat-bangs (car arm)))
+                     (subst-gsyms (car arm) (list (cons v w)))
+                   (car arm))))
+       (mv-let (ok1 body)
+         (cond ((member-equal v pvs) (mv t (cdr arm)))
+               ((and (member-equal w pvs) (member-equal v (tfv-list (cdr arm)))) (mv nil (cdr arm)))
+               (t (subst-free-list v w (cdr arm))))
+         (mv-let (ok2 r) (subst-free-arms v w (cdr arms))
+           (mv (and ok1 ok2) (cons (cons pat body) r))))))))
+
+(mutual-recursion
+ (defun find-alias (v x)
+   ;; a variable N, not a temporary, that a LET or LET* in X binds to V
+   (cond ((or (atom x) (gsym-p x) (member-equal (car x) '(quote declare))) nil)
+         ((and (member-equal (car x) '(let let*)) (consp (cdr x)))
+          (or (find-alias-binds v (cadr x)) (find-alias-list v (cddr x))))
+         (t (find-alias-list v x))))
+ (defun find-alias-binds (v bs)
+   (cond ((atom bs) nil)
+         ((and (equal (cadr (car bs)) v) (gsym-p (car (car bs))) (not (temp-gsym-p (car (car bs)))))
+          (car (car bs)))
+         (t (or (find-alias v (cadr (car bs))) (find-alias-binds v (cdr bs))))))
+ (defun find-alias-list (v l)
+   (if (atom l) nil (or (find-alias v (car l)) (find-alias-list v (cdr l))))))
+
+(defun drop-self-binds-1 (bs)
+  (cond ((atom bs) nil)
+        ((equal (car (car bs)) (cadr (car bs))) (drop-self-binds-1 (cdr bs)))
+        (t (cons (car bs) (drop-self-binds-1 (cdr bs))))))
+
+(mutual-recursion
+ (defun drop-self-binds (x)
+   ;; X without the bindings (n n) a renaming left
+   (cond ((or (atom x) (gsym-p x) (member-equal (car x) '(quote declare))) x)
+         ((and (member-equal (car x) '(let let*)) (consp (cdr x)) (true-listp x))
+          (let ((bs (drop-self-binds-list (drop-self-binds-1 (cadr x))))
+                (rest (drop-self-binds-list (cddr x))))
+            (if (and (null bs) (null (cdr rest))) (car rest) (list* (car x) bs rest))))
+         (t (drop-self-binds-list x))))
+ (defun drop-self-binds-list (l)
+   (if (atom l) l (cons (drop-self-binds (car l)) (drop-self-binds-list (cdr l))))))
+
+(defun only-ignorable-p (decls)
+  ;; DECLS: the forms of a LET between the bindings and the body
+  (or (atom decls)
+      (and (consp (car decls)) (eq (car (car decls)) 'declare)
+           (consp (cdr (car decls))) (null (cddr (car decls)))
+           (consp (cadr (car decls))) (eq (car (cadr (car decls))) 'ignorable)
+           (only-ignorable-p (cdr decls)))))
+
+(defun bind-1 (seq v e r)
+  ;; V bound to E around the tidied term R
+  (cond ((not (member-equal v (tfv r))) r)
+        ((and (temp-gsym-p v) (gsym-p e))
+         (mv-let (ok r2) (subst-free v e r)
+           (if ok r2 (list (if seq 'let* 'let) (list (list v e)) r))))
+        (t (let ((n (and (temp-gsym-p v) (find-alias v r))))
+             (mv-let (ok r2)
+               (if (and n (not (member-equal n (tfv r)))) (subst-free v n r) (mv nil r))
+               (let ((v2 (if ok n v)) (r3 (if ok (drop-self-binds r2) r)))
+                 (if (and seq (consp r3) (eq (car r3) 'let*) (true-listp r3) (= (len r3) 3))
+                     (list 'let* (cons (list v2 e) (cadr r3)) (caddr r3))
+                   (list (if seq 'let* 'let) (list (list v2 e)) r3))))))))
+
+(defun bind-seq (bs r)
+  ;; the LET* bindings BS (values tidied) around R
+  (if (atom bs) r (bind-1 t (car (car bs)) (cadr (car bs)) (bind-seq (cdr bs) r))))
+
+(defun bind-par (bs all-vars body acc)
+  ;; the LET bindings BS around BODY: (mv bindings-kept body)
+  (cond ((atom bs) (mv (reverse acc) body))
+        ((not (member-equal (car (car bs)) (tfv body))) (bind-par (cdr bs) all-vars body acc))
+        ((and (temp-gsym-p (car (car bs))) (gsym-p (cadr (car bs)))
+              (not (member-equal (cadr (car bs)) all-vars)))
+         (mv-let (ok b2) (subst-free (car (car bs)) (cadr (car bs)) body)
+           (if ok (bind-par (cdr bs) all-vars b2 acc)
+             (bind-par (cdr bs) all-vars body (cons (car bs) acc)))))
+        (t (bind-par (cdr bs) all-vars body (cons (car bs) acc)))))
+
+(defun flat-and (l)
+  ;; the conjuncts L, a last conjunct that is an AND spliced in: (and a (and
+  ;; b c)) and (and a b c) are the same term
+  (cond ((atom l) l)
+        ((and (null (cdr l)) (consp (car l)) (eq (car (car l)) 'and) (true-listp (car l)) (consp (cdr (car l))))
+         (cdr (car l)))
+        (t (cons (car l) (flat-and (cdr l))))))
+
+(mutual-recursion
+ (defun tidy (x)
+   (cond ((or (atom x) (gsym-p x) (member-equal (car x) '(quote declare))) x)
+         ((and (member-equal (car x) '(let let*)) (true-listp x) (<= 3 (len x))
+               (let*-binds-ok (cadr x)) (only-ignorable-p (butlast (cddr x) 1)))
+          (let ((bs (tidy-binds (cadr x))) (body (tidy (car (last x)))))
+            (if (eq (car x) 'let*) (bind-seq bs body)
+              (mv-let (bs2 body2) (bind-par bs (strip-cars bs) body nil)
+                (if bs2 (list 'let bs2 body2) body2)))))
+         ((and (eq (car x) 'case-match) (consp (cdr x)))
+          (list* 'case-match (tidy (cadr x)) (tidy-arms (cddr x))))
+         ((eq (car x) 'and) (let ((l (flat-and (tidy-list (cdr x))))) (if (and (consp l) (null (cdr l))) (car l) (cons 'and l))))
+         ((term-head-p (car x)) (cons (car x) (tidy-list (cdr x))))
+         (t (tidy-list x))))
+ (defun tidy-list (l)
+   (if (atom l) l (cons (tidy (car l)) (tidy-list (cdr l)))))
+ (defun tidy-binds (bs)
+   (if (atom bs) nil
+     (cons (list (car (car bs)) (tidy (cadr (car bs)))) (tidy-binds (cdr bs)))))
+ (defun tidy-arms (arms)
+   (if (atom arms) arms
+     (cons (cons (car (car arms)) (tidy-list (cdr (car arms)))) (tidy-arms (cdr arms))))))
+
+(defun mentions-head (heads x)
+  (cond ((or (atom x) (gsym-p x)) nil)
+        ((eq (car x) 'quote) nil)
+        (t (or (and (symbolp (car x)) (member-eq (car x) heads) t)
+               (mentions-head heads (car x)) (mentions-head heads (cdr x))))))
+
+(defun tidy-decls (decls unused)
+  ;; the declarations of a defun, IGNORABLE for the UNUSED formals only
+  (cond ((atom decls) nil)
+        ((and (consp (car decls)) (eq (car (car decls)) 'declare)
+              (consp (cdr (car decls))) (null (cddr (car decls)))
+              (consp (cadr (car decls))) (eq (car (cadr (car decls))) 'ignorable))
+         (if unused
+             (cons (list 'declare (cons 'ignorable unused)) (tidy-decls (cdr decls) nil))
+           (tidy-decls (cdr decls) nil)))
+        (t (cons (car decls) (tidy-decls (cdr decls) unused)))))
+
+(defun has-ignorable (decls)
+  (and (consp decls)
+       (or (and (consp (car decls)) (eq (car (car decls)) 'declare)
+                (consp (cdr (car decls))) (consp (cadr (car decls)))
+                (eq (car (cadr (car decls))) 'ignorable))
+           (has-ignorable (cdr decls)))))
+
+(defun tidy-defun (d)
+  (if (and (true-listp d) (<= 4 (len d)) (eq (car d) 'defun)
+           (gsym-list-p (third d)) (true-listp (third d))
+           (not (mentions-head '(mv-let lambda flet b* loop$) (car (last d)))))
+      (let* ((body (tidy (car (last d))))
+             (decls (butlast (cdddr d) 1))
+             (unused (set-difference-equal (third d) (tfv body))))
+        (append (list 'defun (second d) (third d))
+                (if (has-ignorable decls) (tidy-decls decls unused) decls)
+                (list body)))
+    d))
+
+(defun tidy-defuns (ds) (if (atom ds) ds (cons (tidy-defun (car ds)) (tidy-defuns (cdr ds)))))
+
+(defun tidy-event (ev)
+  (cond ((and (consp ev) (eq (car ev) 'defun)) (tidy-defun ev))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion)) (cons 'mutual-recursion (tidy-defuns (cdr ev))))
+        (t ev)))
+
+(defun tidy-events (evs) (if (atom evs) evs (cons (tidy-event (car evs)) (tidy-events (cdr evs)))))
+
+(defun tidy-parts (parts)
+  (if (endp parts) nil
+    (cons (cons (car (car parts)) (tidy-events (cdr (car parts)))) (tidy-parts (cdr parts)))))
+
+; --- One helper per body (T3 L3) ---------------------------------------------
+;
+; The compiler makes a helper for every use of an iterator or of a sequence
+; match: R/ITER12, R/MATCH30, ... Many are the same function under another
+; name ("every element is a value" 27 times). Here a helper that is not in
+; a mutual recursion and whose definition is, but for its own name and the
+; numbers of its temporaries, the definition of an earlier helper, goes,
+; and its callers call the earlier one. The parts are in include order, so
+; the earlier one is defined wherever the later one was.
+
+(defun digits-from (s i)
+  (or (>= i (length s))
+      (and (digit-char-p (char s i)) (digits-from s (1+ i)))))
+
+(defun helper-suffix-at (s i kinds)
+  (cond ((endp kinds) nil)
+        ((let ((k (car kinds)))
+           (and (<= (+ i (length k)) (length s))
+                (equal (subseq s i (+ i (length k))) k)
+                (< (+ i (length k)) (length s))
+                (digits-from s (+ i (length k)))))
+         t)
+        (t (helper-suffix-at s i (cdr kinds)))))
+
+(defun last-slash (s i)
+  (cond ((zp i) nil)
+        ((eql (char s (1- i)) #\/) i)
+        (t (last-slash s (1- i)))))
+
+(defun helper-name-p (g)
+  ;; R/ITERn, R/MATCHn, ...
+  (and (gsym-p g) (stringp (cdr g))
+       (let ((i (last-slash (cdr g) (length (cdr g)))))
+         (and i (helper-suffix-at (cdr g) i '("ITER" "MATCH" "ALL" "MAP" "UPTO" "SEARCH" "PREFIX"))))))
+
+(defun temps-in-order (x acc)
+  (cond ((temp-gsym-p x) (if (member-equal x acc) acc (cons x acc)))
+        ((gsym-p x) acc)
+        ((atom x) acc)
+        ((eq (car x) 'quote) acc)
+        (t (temps-in-order (cdr x) (temps-in-order (car x) acc)))))
+
+(defun number-temps (ts i)
+  (if (endp ts) nil
+    (acons (car ts) (gsym (concatenate 'string "%T" (nat-str i))) (number-temps (cdr ts) (1+ i)))))
+
+(defun helper-key (d)
+  ;; the defun D with its name and its temporaries' numbers taken out
+  (let ((d1 (subst-gsyms d (list (cons (second d) (gsym "%SELF"))))))
+    (subst-gsyms d1 (number-temps (reverse (temps-in-order d1 nil)) 0))))
+
+(defun subst-names (x al)
+  ;; as subst-gsyms, and inside quoted lists too (the runes of a hint)
+  (cond ((gsym-p x) (let ((b (assoc-equal x al))) (if b (cdr b) x)))
+        ((atom x) x)
+        (t (cons (subst-names (car x) al) (subst-names (cdr x) al)))))
+
+(defun share-events (evs seen renames acc)
+  ;; (mv events seen renames)
+  (if (atom evs) (mv (reverse acc) seen renames)
+    (let ((ev (if renames (subst-names (car evs) renames) (car evs))))
+      (if (and (consp ev) (eq (car ev) 'defun) (true-listp ev) (helper-name-p (second ev)))
+          (let* ((key (helper-key ev)) (b (assoc-equal key seen)))
+            (if b
+                (share-events (cdr evs) seen (acons (second ev) (cdr b) renames) acc)
+              (share-events (cdr evs) (acons key (second ev) seen) renames (cons ev acc))))
+        (share-events (cdr evs) seen renames (cons ev acc))))))
+
+(defun share-parts-1 (parts seen renames acc)
+  (if (endp parts) (mv (reverse acc) renames)
+    (mv-let (evs seen renames) (share-events (cdr (car parts)) seen renames nil)
+      (share-parts-1 (cdr parts) seen renames (cons (cons (car (car parts)) evs) acc)))))
+
+(defun share-helpers (parts)
+  ;; (mv parts renames): renames is ((gone . kept) ...)
+  (share-parts-1 parts nil nil nil))
