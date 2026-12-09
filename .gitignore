@@ -32,6 +32,8 @@ translate/tests/sem/modes-write.log
 translate/gen/wasm-2.0/
 translate/gen/wasm-3.0/
 translate/gen/wasm-3.0-idiom/
+# made from t7-lib-3.0 by make spec SPEC=3.0 STYLE=idiom (refactor T3 S5)
+translate/tests/spec/t7-lib-3.0-idiom.*
 workxxx.*
 translate/tests/sem-3.0/modes-write.log
 

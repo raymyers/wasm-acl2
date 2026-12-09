@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S5 next (certify the idiom output, official test suite)** (written 2026-12-09, at `3abb188` plus the S3d second-pass commit). Per-session
+> **Status: in progress, T3 "Remove the sources of length" next** (written 2026-12-09, at `e422768` plus the S5 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -154,10 +154,47 @@
     output is byte-identical. No hypotheses added.
   - Open, not tried: a prover step limit in place of the 20 s time limit
     on failed attempts would cut the added time.
-- **Next action: T3 S5**: certify the new output and run the official test
-  suite on it (`make spec SPEC=3.0` against the idiom output, compared with
-  M4-conformance's 60,447 of 61,193). Read
-  [M4-conformance](../wasm3-translation/notes/M4-conformance.md) first.
+- **S5 is done: the idiom output passes the official test suite as
+  today's does** ([T3-conformance](notes/T3-conformance.md)):
+  - `make -C translate spec SPEC=3.0 STYLE=idiom` runs spec-test-3 on the
+    idiom output with today's driver, rewritten by `sed` to package `W3S`
+    (results in `tests/spec/results-3.0-idiom/`). The driver's
+    `REF-KIND` is renamed `GOT-REF-KIND` there: FTY's type `ref` defines a
+    macro `REF-KIND` in `W3S`. Today's driver keeps the name, which the
+    demo's extractor lists (to settle at T4).
+  - Today's output was run right after, as the baseline (this also
+    refreshed the main tree's stale `results-3.0`). 257 of 258 scripts
+    give identical results command by command; `call_indirect` is cut off
+    at the 3,600 s script limit in both runs (after 87 commands on the
+    idiom output, 90 on today's), identical up to there. Totals: idiom
+    63,935 of 63,946, today 63,937 of 63,949; `assert_return` +
+    `assert_trap` outside `gc/` 57,042 / 57,048 against 57,044 / 57,050.
+    All counted failures in both are the same six deep recursions out of
+    their 900 s CPU budget (`:TIME`).
+  - The baseline the plan cited (M4, 60,447 of 61,193) predates M7 and
+    the suite fixes. Against the last full 8.7 run (2026-11-16, 64,005 of
+    64,018), only `call_indirect` differs: it no longer finishes in
+    3,600 s under master.
+  - Speed: the idiom output loads in 5.8 s against 2.1 s; once loaded it
+    is as fast or faster (`memory_fill` 163 s against 185 s;
+    `return_call_indirect` alone 2,124 s against 2,331 s, passing one
+    more action within the CPU budget). Full-run CPU 16,408 s against
+    12,604 s, only partly explained by loading (about 980 s).
+  - The idiom output certified as measured at S3d's second pass (27 min
+    59 s from scratch); regenerated at `e422768`, byte-identical.
+  - The SBCL `sig11` crash on `call_indirect` under master (T0-master §6)
+    recurred in the idiom run.
+  - No hypotheses added. Gates: `make -C translate check` passes; the
+    translator and both outputs are unchanged.
+- **Next action: T3 "Remove the sources of length"** listed in
+  `translate/idiom/NOTES.md` (shape checks of computed values and function
+  clauses, two functions per relation, a helper per use site, run-time
+  termination checks, grammar alternatives tried in turn, typing rules
+  tried in turn, small repeats). Read `translate/idiom/NOTES.md` and
+  [T3-case-match](notes/T3-case-match.md) first. Check each change with
+  `make spec SPEC=3.0 STYLE=idiom` against
+  `notes/data/T3-conformance/` (`compare.sh`): every script should give
+  the same command results, `call_indirect` up to where it is cut off.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -336,8 +373,8 @@
 
 ### T3. Generator
 
-- [ ] Emit the chosen style from `il2acl2`, behind a switch, next to today's
-  output, so both can be compared.
+- [x] Emit the chosen style from `il2acl2`, behind a switch, next to today's
+  output, so both can be compared. Done 2026-12-09 (S1–S5 below).
   Stages (each certified and committed on its own):
   - [x] S1. The switch (`:style :idiom` in the target), writing
     `gen/wasm-3.0-idiom/` next to `gen/wasm-3.0/`; today's output unchanged.
@@ -415,8 +452,15 @@
     verified guards, program mode unchanged; certifies in 13 min 16 s;
     gates pass, today's output unchanged. Instructions in typing rules:
     dropped, they keep their patterns (user decision 2026-12-08).
-  - [ ] S5. Certify the new output and run the official test suite on it
-    (feeds the test-suite item below).
+  - [x] S5. Certify the new output and run the official test suite on it
+    (feeds the test-suite item below). Done 2026-12-09
+    ([T3-conformance](notes/T3-conformance.md)): `make spec SPEC=3.0
+    STYLE=idiom`; same result as today's output for every command both
+    ran (257 of 258 scripts identical, `call_indirect` cut off at the
+    script limit in both); idiom 63,935 of 63,946, today 63,937 of 63,949
+    in the same session; outside `gc/` 57,042 / 57,048 against 57,044 /
+    57,050; the only failures are the same six `:TIME`s; loads 3.8 s
+    slower, runs as fast or faster.
 - [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
   - shape checks spelled out (use patterns or FTY instead; S3 did this for
     shapes of formals, not yet for computed values or function clauses);
@@ -431,8 +475,10 @@
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
   user decision 2026-12-08).
-- [ ] Run the official test suite on the new output (`make spec SPEC=3.0`)
-  and compare with today's results (M4-conformance: 60,447 of 61,193).
+- [ ] Run the official test suite on the new output (`make spec SPEC=3.0
+  STYLE=idiom`) and compare with today's results (since S5, today's
+  output in the same session, [T3-conformance](notes/T3-conformance.md):
+  63,937 of 63,949; M4-conformance's 60,447 of 61,193 predates M7).
   Replaces per-rule equivalence theorems (user decision 2026-12-08).
 - [ ] Line count and readability, before and after, per relation family.
 

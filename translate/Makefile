@@ -164,10 +164,28 @@ SPEC_TIMEOUT ?= 3600
 # limit per script SPEC_TIMEOUT_3 (3,600 s; an action has its own budget of
 # steps and CPU seconds in t7-lib-3.0, so a slow command fails alone).
 SPEC_TIMEOUT_3 ?= 3600
+# SPEC=3.0 STYLE=idiom (plan/wasm3-translation-refactor T3 S5): the same
+# driver on the idiom output. t7-lib-3.0-idiom.{lisp,acl2} are
+# t7-lib-3.0's with the idiom output's package (W3S) and directory, made by
+# sed (not checked in); results in tests/spec/results-3.0-idiom/. The
+# driver's REF-KIND is renamed GOT-REF-KIND: FTY's type ref defines a macro
+# REF-KIND in W3S (the demo's extractor names the helper, so t7-lib-3.0
+# keeps it).
 spec:
 ifeq ($(SPEC),3.0)
+ifeq ($(STYLE),idiom)
+	sed -e 's/^(in-package "W3T")$$/(in-package "W3S")/' -e 's|"\.\./\.\./gen/wasm-3\.0/|"../../gen/wasm-3.0-idiom/|' \
+	  -e 's/\([( ]\)ref-kind /\1got-ref-kind /g' tests/spec/t7-lib-3.0.lisp > tests/spec/t7-lib-3.0-idiom.lisp
+	sed -e 's|"\.\./\.\./gen/wasm-3\.0/|"../../gen/wasm-3.0-idiom/|' tests/spec/t7-lib-3.0.acl2 > tests/spec/t7-lib-3.0-idiom.acl2
+	@grep -q '^(in-package "W3S")$$' tests/spec/t7-lib-3.0-idiom.lisp && grep -q 'wasm-3.0-idiom/wasm3' tests/spec/t7-lib-3.0-idiom.lisp \
+	  && grep -q 'wasm-3.0-idiom/portcullis' tests/spec/t7-lib-3.0-idiom.acl2 \
+	  && ! grep -qi '[( ]ref-kind' tests/spec/t7-lib-3.0-idiom.lisp || { echo "spec STYLE=idiom: the driver's package or include did not match"; exit 1; }
+	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib-3.0-idiom
+	cd tests/spec && sh run-all-3.0.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT_3) idiom
+else
 	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib-3.0
 	cd tests/spec && sh run-all-3.0.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT_3)
+endif
 else
 	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib
 	cd tests/spec && sh run-all.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT)
