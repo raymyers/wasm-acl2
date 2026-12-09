@@ -2,7 +2,8 @@
 ; (share-helpers, tidy-parts in il2acl2/idiom.lisp) against the function
 ; that stands for it now. Both bodies are translated in the world of the
 ; new output (macros expanded, LET as LAMBDA), every LAMBDA is beta-reduced
-; (ACL2's remove-lambdas), and the two terms must be EQUAL as objects. A
+; (ACL2's remove-lambdas), a CONS of two constants is written as the
+; constant, and the two terms must be EQUAL as objects. A
 ; function that went is compared with the helper its callers now call,
 ; after the renaming of the header of wasm3.lisp ("Shared helpers").
 ; This is syntactic: no prover.
@@ -43,9 +44,21 @@
 (defun sym-alist (al)
   (if (endp al) nil
     (acons (intern$ (car (car al)) "W3S") (intern$ (cdr (car al)) "W3S") (sym-alist (cdr al)))))
+(mutual-recursion
+ (defun fold-cons (x)
+   ;; (cons 'a 'b) as '(a . b), bottom-up: translate folds a ground CONS under
+   ;; a LAMBDA and not elsewhere, so the same value can come out both ways
+   (cond ((or (atom x) (eq (car x) 'quote)) x)
+         (t (let ((args (fold-cons-list (cdr x))))
+              (if (and (eq (car x) 'cons) (= (len args) 2)
+                       (quotep (car args)) (quotep (cadr args)))
+                  (list 'quote (cons (cadr (car args)) (cadr (cadr args))))
+                (cons (car x) args))))))
+ (defun fold-cons-list (l)
+   (if (atom l) nil (cons (fold-cons (car l)) (fold-cons-list (cdr l))))))
 (defun tr (x state)
   (mv-let (erp term state) (translate x t nil t 'same-bodies (w state) state)
-    (mv (if erp :error (remove-lambdas term)) state)))
+    (mv (if erp :error (fold-cons (remove-lambdas term))) state)))
 (defun compare (old new ren n-same n-id acc state)
   ;; acc: failures
   (if (endp old) (mv n-same n-id acc state)

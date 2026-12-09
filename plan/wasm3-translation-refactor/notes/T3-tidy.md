@@ -12,7 +12,8 @@
 Two passes over the finished idiom output (`translate/il2acl2/idiom.lisp`,
 called from `fty-idiom-2`). Today's output is unchanged.
 
-- **Non-blank lines of the parts: 55,716 → 45,543** (`data/T3-tidy/lines.txt`).
+- **Non-blank lines of the parts: 55,716 → 45,543** (`data/T3-tidy/lines.txt`),
+  and 42,963 after the second pass (finding 4).
   Binary instructions 10,296 → 7,393, execution instructions 6,370 →
   4,898.
 - **L3, shared helpers:** 178 of the 434 generated helpers (`/ITER`,
@@ -99,8 +100,7 @@ stands for 31 others, `STEP_PURE/MATCH30` ("every element is a value") and
 `STEP_PURE/MATCH30`. A name from what the helper does (`val-list`…) would
 read better; the pass has no source for one. Not done.
 
-256 helpers remain, 255 distinct before the binding pass and one more
-group merged after it.
+256 helpers remain.
 
 ### 3. The check
 
@@ -114,16 +114,45 @@ dropped helper is compared with the one that replaces it.
 This is stronger than the prover-based `data/T3-shapes/body-equal.lsp`
 (which left 52 functions unproved for time) and takes under a minute.
 
-### 4. Found by reading the output, not done here
+### 4. Second pass: inversion lemmas, parts used once
 
-- 400 inversion lemmas (guard support, mostly in `1_3`) each sit in a
-  5-line `MAKE-EVENT … :OR` fallback: about 2,000 lines of wrapper.
+Two more changes after the first commit (`5af3914`), in the same way.
+Non-blank lines 45,543 → 42,963 (`data/T3-tidy/lines-2.txt`; syntax of
+instructions 6,711 → 5,202).
+
+- **Inversion lemmas as plain `DEFTHM`.** Each of the 400 lemmas (guard
+  support, 305 of them in `1_3`) was one alternative of a `(make-event
+  '(:or (with-prover-step-limit 200000 (defthm …)) (value-triple
+  '(:not-proved …))))`, five more lines each. All 400 are proved
+  (checked in the world of the certified output), so the fallback never
+  ran. **A lemma that fails after a change of the spec now stops the
+  certification of its book** where it was skipped before.
+- **A temporary that holds a part of a variable** (`(car x)`, `(cadr
+  x)`, `(nth 2 x)`) **and is used once** is written where it is used,
+  unless it is the subject of a `case-match`.
+
+Checks: modes of the 1,761 functions unchanged; `same-bodies.lsp` against
+the output of `5af3914`: 1,678 textually identical, 83 equal after
+beta-reduction, 0 failures (`same-bodies-2.txt`); 3.0 tests 26/26, 46/46,
+24/24; both gates pass.
+
+The check needed one more normalization. ACL2's `translate` writes `(list
+(list :mut))` as a constant when it is under a `LAMBDA` and as nested
+`CONS` calls otherwise, so nine grammar functions compared unequal though
+they were. The script now writes a `CONS` of two constants as the
+constant on both sides.
+
+### 5. Found by reading the output, not done
+
 - One `(%TRY-GUARDS-T 20 NAME)` line follows every event: about 1,500
-  lines.
+  lines. Folding it into the wrapper before it changes a macro of
+  `translate/rt/`, which today's output and the engine also load.
 - FTY accessors are written as chains `(CDR (CAR (CDR (CDR …))))`.
+- `GRAM/BINSTR` is one function of about 6,400 lines (L5).
 
 ## Evidence
 
-- `data/T3-tidy/same-bodies.lsp`, `same-bodies.txt` (its result).
-- `lines.txt`, `shared-helpers.txt`, `modes-tidy.lsp`,
+- `data/T3-tidy/same-bodies.lsp`, `same-bodies.txt` and
+  `same-bodies-2.txt` (its results).
+- `lines.txt`, `lines-2.txt`, `shared-helpers.txt`, `modes-tidy.lsp`,
   `modes-vs-derived.txt`.

@@ -1322,18 +1322,23 @@
         ((atom body) body)
         (t (cons (subst-xvar (car body) x) (subst-xvar (cdr body) x)))))
 
+;; T3 (2026-12-09): a plain DEFTHM. Until then each lemma was one alternative
+;; of a (make-event '(:or (with-prover-step-limit 200000 ...) (value-triple
+;; '(:not-proved name)))), five more lines each; all 400 of the 3.0 output
+;; are proved. A lemma that fails now stops the certification of its book.
 (defun inv-lemma (name pred tag concl)
   (let ((x (fsym "X")))
-    (list 'make-event
-          (list 'quote
-                (list :or
-                      (list 'with-prover-step-limit 200000
-                            (list 'defthm name
-                                  (list 'implies (list 'and (list pred x) (list 'equal (list 'car x) tag))
-                                        concl)
-                                  :rule-classes (list (list :forward-chaining :trigger-terms (list (list pred x))))
-                                  :hints (list (list "Goal" :expand (list (list pred x))))))
-                      (list 'value-triple (list 'quote (list :not-proved name))))))))
+    (list 'defthm name
+          (list 'implies (list 'and (list pred x) (list 'equal (list 'car x) tag))
+                concl)
+          :rule-classes (list (list :forward-chaining :trigger-terms (list (list pred x))))
+          :hints (list (list "Goal" :expand (list (list pred x)))))))
+
+(defun inv-lemma-p (ev)
+  (and (consp ev) (eq (car ev) 'defthm) (true-listp ev) (= (len ev) 7)
+       (eq (fourth ev) :rule-classes)
+       (consp (fifth ev)) (consp (car (fifth ev)))
+       (eq (car (car (fifth ev))) :forward-chaining)))
 
 (defun tagsum-field-lemmas (sum pred tag fields i pmap)
   ;; fields (sym [type] ...) of case TAG, at (car (cdr^(i+1) x))
@@ -1426,7 +1431,7 @@
 
 (defun remove-if-not-make-event (evs)
   (cond ((atom evs) nil)
-        ((and (consp (car evs)) (eq (car (car evs)) 'make-event)) (cons (car evs) (remove-if-not-make-event (cdr evs))))
+        ((inv-lemma-p (car evs)) (cons (car evs) (remove-if-not-make-event (cdr evs))))
         (t (remove-if-not-make-event (cdr evs)))))
 
 (defun count-make-events (units)

@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 "Remove the sources of length": L1, L2 and L4 done, L3 next** (written 2026-12-09, at `4093d1a` plus the L4 commit). Per-session
+> **Status: in progress, T3 "Remove the sources of length": L1–L4 and L7 done; L5, L6 and the sequence splits open, then T4** (written 2026-12-09, at `5af3914` plus the commit after it). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -275,97 +275,39 @@
     speed.
   - 30 size tests remain in other relations (`2_3` 18, `4_1` 7, `2_4` 4,
     `2_1` 1); not measured whether they matter.
-- **Next action: L3 of T3 "Remove the sources of length"**, a helper per
-  use site (one shared helper per iterator), then L5–L7 in the order of
-  the task list. Read `translate/idiom/NOTES.md`,
-  [T3-shapes](notes/T3-shapes.md) and
-  [T3-derived-check](notes/T3-derived-check.md) first. Check each change:
-  - forms with `notes/data/T3-derived-check/forms-diff.py` against the
-    output before the change, and bodies that change with
-    `notes/data/T3-shapes/body-equal.lsp` (it takes two hours unless the
-    52 slow functions are skipped: `(assign skip …)`);
-  - modes against `notes/data/T3-derived-check/modes-derived.lsp`;
-  - `make spec SPEC=3.0 STYLE=idiom` against `notes/data/T3-conformance/`
-    (`compare.sh`): every script should give the same command results,
-    `call_indirect` up to where it is cut off.
-- **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
-  - Each unit's FTY events are at its IL position in the parts, package
-    `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
-    replacing 174 generated functions (157 events). Leaves and aliases keep
-    the generated recognizer, followed by its fixtype. `W3SF`,
-    `package-fty.lsp` and `syntax.lisp` are gone. `make gen SPEC=3.0
-    STYLE=idiom` is one ACL2 run (`il2acl2/run-idiom.lsp`, `fty-idiom`),
-    about 11 s, deterministic.
-  - The rules are textually unchanged, but call the FTY recognizers. Every
-    form of S3's output other than the replaced recognizers is still there
-    (`data/T3-fty-guards/forms-diff.txt`), so S3's body check still holds.
-  - The 97 FTY-defined recognizers agree with `W3T` on 6,873 values.
-  - 31 leaves whose generated recognizer has unverified guards (`U32-P`)
-    get a guard-T wrapper `NAME-P/FTY` for their fixtype. Enumerations'
-    FTY recognizers are enabled (else 6 parameterized recognizers lose
-    their guards). Types named `bit char null state code` get `^R` in their
-    FTY names, `:pred` keeps the generated recognizer name.
-  - Modes of the idiom output: `:guards` 606 → 786, program mode unchanged
-    (132). Of the shared functions, 115 gain verified guards and 2 lose
-    them (`$HALFOP`, `$ZEROOP`, step limit). No hypotheses added.
-  - The idiom output certifies in 12 min 14 s from scratch (8 min 13 s at
-    S3); see the S3c points above.
-- **FTY types** (S2, [T3-fty-types](notes/T3-fty-types.md)):
-  - `make gen SPEC=3.0 STYLE=idiom` also writes FTY types for all 191
-    syntax types (at S2 in `syntax.lisp`, package `W3SF`; since S3b in the
-    parts). The generator is `il2acl2/fty.lisp`, moved from the prototype.
-  - At S2 the book certified in 110.0 s. Each FTY recognizer agrees with `W3T` on
-    6,873 sample values over all 160 types that have one.
-  - Since S3b the types are in the parts, not in `syntax.lisp` (above).
-    Witnesses still come from today's `W3T` output, which `make gen
-    STYLE=idiom` certifies and loads.
-  - Names:
-    - a type named like an imported symbol gets `^R` (`STATE^R`, `NULL^R`;
-      15 types in `W3SF`, 5 in `W3S` since S3b);
-    - fields are named by the spec's variables (`il/wasm-3.0.vars.lsp`):
-      `BR_TABLE l* l`, `CALL x`;
-    - every FTY event has `:xvar SELF`, since FTY reserves `X`;
-    - `INSTR-FLAT-KIND` is the family-free kind.
-  - The family table is in `config/wasm-3.0-idiom.lsp` (kept out of
-    `wasm-3.0.lsp`, whose entries today's header lists). The fragments and
-    variables come from the flake's IL build (`il/wasm-<v>.{fragments,vars}.lsp`,
-    checked by `make check-il`).
-  - Hazard (still true of `package.lsp`, which S3b rewrites): cert.pl does
-    not see changes to a package file the portcullis loads; after a change
-    to the idiom output's imports, remove its certificates.
-  - No hypotheses were added; no equality theorems (user decision).
-- **T1 is done**: the type forms are mapped
-  ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
-  equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
-  `instr` is split into the spec's families (user decision 2026-12-08).
-- **The FTY prototype** (`translate/idiom/fty/`, not in a gate): a generator
-  (`gen/`, run from `translate/` with `acl2 < idiom/fty/gen/run.lsp`) that
-  writes `instr`'s `deftypes` and wrapper fixtypes for the 40 types it refers
-  to. It uses the translator's names and its compiler (`crec`, `cprems`) for
-  the 22 fields FTY cannot type (`num_(numtype)`, …) and the case premises,
-  as `:require`; each of those 25 cases gets a witness found by running the
-  generated recognizer. Generated recognizers are called through `ec-call`
-  (FTY needs guard-verified functions; some are not). The equality theorems
-  are not started. `il2acl2/emit.lisp` exposes phase 1's forms and context
-  as `phase1-prep`; the 1.0 and 3.0 outputs are byte-identical.
-- **Engine gate time** (T0-switch §4): `make -C engine check` takes 21 min,
-  nearly all of it one serial chain of books; five theorems take 811 s. Every
-  change to the 3.0 output pays it (T3). Decided by the user (2026-12-08):
-  noted and left as is; no restructuring or proof tuning in this plan.
-- Open observations from T0, not blockers: why small books are slower under
-  master, and one SBCL crash under master on `call_indirect`, a spec-test
-  script no gate runs (T0-master §4, §6).
-- **Local data**: the main tree's `translate/tests/spec/results-3.0/`
-  (untracked) is older than `data-3.0/`, so `make -C demo check` fails there
-  at `conformance-quick` until the results are regenerated
-  (`make -C translate spec SPEC=3.0`; T0-master §5).
-- **FTY fits the data**:
-  - With `:layout :list`, FTY constructors build exactly the generated
-    representation, `(:CONST (:I32) 5)`, `(:NOP)`.
-  - FTY's recognizer checks the same things as the generated one (`consp`,
-    tag, `true-listp`, `len`, field types).
-  - So FTY types need no data change, and the recognizers should be provably
-    `equal` to the generated ones.
+- **L3 and L7 are done** ([T3-tidy](notes/T3-tidy.md)), with two more
+  changes found by reading the output.
+  - 178 of 434 generated helpers had the definition of an earlier one and
+    go (1,939 → 1,761 functions). Unused and alias bindings and the
+    `IGNORABLE` declarations go; a temporary used once for `(car x)` is
+    inlined; the 400 inversion lemmas are plain `DEFTHM`s.
+  - Non-blank lines 55,716 → 42,963.
+  - Every function was compared with its predecessor after macro
+    expansion and beta-reduction, without the prover: 0 failures
+    (`notes/data/T3-tidy/same-bodies.lsp`). Modes unchanged. Gates pass.
+  - **For the user to know:** an inversion lemma that fails after a spec
+    change now stops certification (before, it was skipped). A shared
+    helper keeps the name of its first use (`Step` calls
+    `STEP_PURE/MATCH30`).
+- **The line and readability report is written**
+  ([T3-report](notes/T3-report.md)): the idiom output has 37% of the
+  lines of today's (115,762 → 42,788, lines with something other than
+  white space) and 1,761 functions against 2,142. Execution and binary
+  format are at 26%, syntax at 72%.
+- **Next action: the user's decision on what is left of T3, then T4.**
+  Recommendation ([T3-report](notes/T3-report.md), finding 3):
+  - L5 (dispatch on the opcode byte): only for the readability of
+    `GRAM/BINSTR` (one function, 6,400 lines); no gain in lines or suite
+    time expected.
+  - L6 (dispatch of a typing relation): low value, skip.
+  - Sequence splits: the one item left that would speed up `Step`;
+    changes the algorithm and is checked by the suite only.
+  - T4 (switch-over) is where the value of T3 is realized.
+  Check each further change of the output with
+  `notes/data/T3-tidy/same-bodies.lsp` where it is a rewriting, modes
+  against `notes/data/T3-tidy/modes-tidy.lsp`, and `make spec SPEC=3.0
+  STYLE=idiom` against `results-3.0` with
+  `notes/data/T3-conformance/compare.sh`.
 
 ## Tasks
 
@@ -613,7 +555,9 @@
   output in the same session, [T3-conformance](notes/T3-conformance.md):
   63,937 of 63,949; M4-conformance's 60,447 of 61,193 predates M7).
   Replaces per-rule equivalence theorems (user decision 2026-12-08).
-- [ ] Line count and readability, before and after, per relation family.
+- [x] Line count and readability, before and after, per relation family.
+  Done 2026-12-09 ([T3-report](notes/T3-report.md)): 115,762 → 42,788
+  lines (37%), per family 26% (execution, binary) to 79% (auxiliary).
 
 ### T4. Switch-over
 

@@ -978,12 +978,62 @@
            (consp (cadr (car decls))) (eq (car (cadr (car decls))) 'ignorable)
            (only-ignorable-p (cdr decls)))))
 
+(defun subst-names (x al)
+  ;; as subst-gsyms, and inside quoted lists too (the runes of a hint)
+  (cond ((gsym-p x) (let ((b (assoc-equal x al))) (if b (cdr b) x)))
+        ((atom x) x)
+        (t (cons (subst-names (car x) al) (subst-names (cdr x) al)))))
+
+; A temporary that holds a part of a variable, (car x), (cadr x), (nth 2 x),
+; and is used once, as an argument: the part is written where it is used.
+
+(defun part-of-var-p (e)
+  (and (consp e) (true-listp e)
+       (or (and (= (len e) 2) (member-eq (car e) '(car cdr cadr cddr caddr cdddr cadddr))
+                (gsym-p (second e)) (not (bang-gsym-p (second e))))
+           (and (= (len e) 3) (eq (car e) 'nth) (natp (second e))
+                (gsym-p (third e)) (not (bang-gsym-p (third e)))))))
+
+(defun part-var (e) (if (= (len e) 2) (second e) (third e)))
+
+(mutual-recursion
+ (defun count-uses (v x)
+   ;; how often the gsym V occurs in X as a variable; 2 or more also when it
+   ;; is the subject of a CASE-MATCH or a pattern refers to it (no inlining)
+   (cond ((gsym-p x) (if (equal x v) 1 0))
+         ((atom x) 0)
+         ((member-equal (car x) '(quote declare)) 0)
+         ((and (eq (car x) 'case-match) (consp (cdr x)))
+          (if (equal (cadr x) v) 2 (count-uses-arms v (cddr x))))
+         (t (count-uses-list v x))))
+ (defun count-uses-list (v l)
+   (if (atom l) 0 (+ (count-uses v (car l)) (count-uses-list v (cdr l)))))
+ (defun count-uses-arms (v arms)
+   (if (atom arms) 0
+     (+ (if (member-equal v (pat-bangs (car (car arms)))) 2 0)
+        (count-uses-list v (cdr (car arms)))
+        (count-uses-arms v (cdr arms))))))
+
+(defun inline-part (v e r)
+  ;; (mv ok term): R with the part E for its one use of the temporary V
+  (if (and (temp-gsym-p v) (part-of-var-p e) (= (count-uses v r) 1))
+      (let ((m (gsym "%INLINE-MARK")))
+        (mv-let (ok1 r1) (subst-free v (part-var e) r)   ; would a binder capture E's variable?
+          (declare (ignore r1))
+          (mv-let (ok2 r2) (subst-free v m r)
+            (if (and ok1 ok2 (= (count-uses m r2) 1))
+                (mv t (subst-names r2 (list (cons m e))))
+              (mv nil r)))))
+    (mv nil r)))
+
 (defun bind-1 (seq v e r)
   ;; V bound to E around the tidied term R
   (cond ((not (member-equal v (tfv r))) r)
         ((and (temp-gsym-p v) (gsym-p e))
          (mv-let (ok r2) (subst-free v e r)
            (if ok r2 (list (if seq 'let* 'let) (list (list v e)) r))))
+        ((mv-let (ok r2) (inline-part v e r) (declare (ignore r2)) ok)
+         (mv-let (ok r2) (inline-part v e r) (declare (ignore ok)) r2))
         (t (let ((n (and (temp-gsym-p v) (find-alias v r))))
              (mv-let (ok r2)
                (if (and n (not (member-equal n (tfv r)))) (subst-free v n r) (mv nil r))
@@ -1137,12 +1187,6 @@
   ;; the defun D with its name and its temporaries' numbers taken out
   (let ((d1 (subst-gsyms d (list (cons (second d) (gsym "%SELF"))))))
     (subst-gsyms d1 (number-temps (reverse (temps-in-order d1 nil)) 0))))
-
-(defun subst-names (x al)
-  ;; as subst-gsyms, and inside quoted lists too (the runes of a hint)
-  (cond ((gsym-p x) (let ((b (assoc-equal x al))) (if b (cdr b) x)))
-        ((atom x) x)
-        (t (cons (subst-names (car x) al) (subst-names (cdr x) al)))))
 
 (defun share-events (evs seen renames acc)
   ;; (mv events seen renames)
