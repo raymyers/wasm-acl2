@@ -72,6 +72,29 @@
 
     Per-kind dispatch in a typing relation (a `case` on the tag) is
     a separate T3 item (below), and needs no FTY.
+- **Spot check of the idiom output (2026-12-08, after S3b), not yet scheduled:**
+  - The rules read like `translate/idiom/sample.lisp`. The FTY types add
+    nothing a reader sees in the rules beyond the type tests and S4's
+    record accessors. The gain still to come is shapes of computed values
+    (`%T572` in `Instr_ok/local.set`) and inline option checks
+    (`(OR (NULL T-STAR-OPT) (AND (CONSP …) …))`).
+  - Leaf guards: 31 generated leaf recognizers (`U32-P` through `UN-P`,
+    whose `(EXPT 2 N)` doesn't verify) have unverified guards. So their
+    fixtypes use wrappers (`U32-P/FTY`), and the basic facts
+    (`NATP-WHEN-U32-P`) are stated about the wrapper, not about the `U32-P`
+    the rules call. Making those recognizers guard-verifiable (a `natp`
+    guard on `UN-P`'s N, say) removes the wrappers and puts the facts where
+    they help. This is small, and was recommended before S3c
+    (T3-fty-guards finding 1).
+  - Failed guard attempts overrun the config's 20 s time limit (up to 80 s
+    in `4_3`, T3-fty-guards finding 4). A prover step limit in place of the
+    time limit would make them stop quickly.
+  - 150 `SET-VERIFY-GUARDS-EAGERNESS` toggles around the FTY units
+    (cosmetic): explicit `:verify-guards t` on the FTY defuns would remove
+    them.
+  - Records are long (a 2-field `DEFFLEXSUM` is 15–20 lines) because the
+    `:%REC` alist shape is spelled out. That is tied to the open
+    representation decision.
 - **Next action: T3 S3c, `xargs :guard`s on the rules** of the idiom output,
   where they verify: each rule's formals typed from its relation's
   signature in the IL (`(instr-list-p %a0)`, `(context-p c^u)`), with the
