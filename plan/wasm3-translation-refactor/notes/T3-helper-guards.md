@@ -153,6 +153,79 @@ Measured (from-scratch certification of both outputs in the same run):
    helpers (guard `T`, then guarded, each up to 20 s). `4_4` takes 84.8 s
    against 62.3 s.
 
+## Cross-check of the helper types (2026-12-09, Claude Fable 5.2)
+
+A review of the first pass, asked for by the user: a wrong guard type
+shows in no gate, only as a guard that does not verify.
+
+- **The guards of the output are right.** `check-helper-guards`
+  (`il2acl2/fty.lisp`, run by `fty-idiom` in every
+  `make gen SPEC=3.0 STYLE=idiom`) derives each helper's guard types
+  again from the IL, without the compiler's map of variable types: a
+  free variable from the binder of its name, a walked list from the
+  variable at the call site, an element from its domain's binder. It
+  shares with the compiler only a variable's symbol (`var-sym`) and a
+  type's recognizer (`guard-conjunct`). Result, in `gen.log`: of 434
+  conjuncts, 415 agree, 10 are counters, 2 are ambiguous, 7 are not
+  checked, none mismatches.
+  - Ambiguous: the binders are pooled per def or relation, not per rule,
+    and the name has several types there (`sh` in `Instr_ok`: `bshape`,
+    `ishape`, `shape`). Read by hand: `sh` in `Instr_ok/vshuffle` is a
+    `bshape`, as its guard says.
+  - Not checked: a formal of the parent passed on (`%A2` of
+    `MODULE_OK/W`, a `context`), which has no binder name.
+  - A mismatch fails the generation (`il2acl2 FTY phase FAILED`, the
+    helpers listed with the expected conjuncts). Tried: with the types of
+    the free variables reversed in the compiler (`var-ftypes`), the
+    generation fails and lists the helpers (`$SUBST_...`: `TV-STAR`
+    expected `TYPEVAR-LIST-P`); restored afterwards.
+  - It was first written in Python on the generated text (same totals:
+    407 agree, 10 ambiguous by its looser name matching); the dev shell
+    has no `python3`, so it was rewritten in the translator and the
+    script dropped.
+- **Read and found sound**: the recorded types line up with the formals
+  at the five sites; `%FUEL` and the relation formals added later come
+  after the typed formals; `:var-ftypes` is restored on every path;
+  variants on demand are compiled later, not inside a rule.
+- **Four gaps closed** (`compile.lisp`). None changed the output: the
+  idiom output after the fixes is byte-identical (checksum of its 29
+  files), so its certification and tests stand.
+  1. *Types left over.* `:var-ftypes`, and S4's `:var-types`, were set
+     only per rule and per clause. A grammar production or a type's
+     premises looked names up in the map of the last rule or clause
+     compiled. For `:var-types` a hit would choose an FTY accessor, which
+     changes the value off-type. Now `cmember` and `cgram-members` clear
+     both. In the IL one name collides today (`Bcomptype`'s `t_1*`,
+     `t_2*` after `invoke`, same type, no helper made), found by a scan of the
+     IL for iteration variables that the last rule or clause also binds.
+  2. *Element variables that did not shadow.* An element whose domain
+     has no known type, and every element of a `?` iteration, left an
+     outer variable of the same name typed. Now `elt-ftype-binds` binds
+     such an element to `nil`, and both `?` iterations bind their
+     elements to `nil` (`untyped-binds`). No case in the IL today (a scan for an
+     untyped element named as a binder of its rule or clause finds none).
+  3. *Type parameters.* A binder typed with a def's type parameter
+     (`X*`) kept its type, where S3c's `param-types` drops it. It was
+     harmless only because no syntax type is named `X`. Now
+     `var-ftypes-of` gives `nil` for a type that mentions a `(typ "X")`
+     binder.
+  4. *Attempts mixed.* The last branch of `crel-partial` (no mode works
+     for every rule) emits the defuns of the first attempt with the
+     `:fn-types` of the third, where a helper name can mean another
+     helper. Now `drop-helper-types` removes the recorded types of the
+     helpers it emits there, so they get no guard. 3.0 has no stub, so
+     the branch is not taken and the fix is not exercised by any output.
+- **For the second pass**: with guard `T` first everywhere a wrong guard
+  shows even less (only where guard `T` fails and the wrong guard
+  verifies). The check now runs in every idiom generation, so nothing is
+  to be remembered.
+- **Gates**: `make check` and `make check-3.0` pass with the four fixes
+  (26/26, 8724/8724, 1008/1008, 46/46, 24/24; stubs 0); today's 3.0
+  output is byte-identical (30 files), and so is the idiom output (29
+  files), so its certification, modes and tests are those of the first
+  pass. The check itself is only in `fty.lisp`, which today's output
+  does not load.
+
 ## Decision for the user
 
 How to go on with the 40 losses of finding 3 (and the cost of finding 6)?

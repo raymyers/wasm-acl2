@@ -1691,6 +1691,190 @@
                      (list 'quote (acl2::merge-sort-symbol< (remove-duplicates-eq (wrt-symbols rt-names)))))))
    state))
 
+; --- Cross-check of the helpers' guards (T3 S3d) ----------------------------
+;
+; The compiler records the types of an iteration helper's formals from its
+; own map of the variables in scope (compile.lisp, cx :var-ftypes). A wrong
+; type there shows in no gate: the guard just does not verify. So each guard
+; conjunct (PRED V) of a helper (cx :helper-fns) is derived here a second
+; time, from the IL alone, and compared:
+;   - a free variable V takes the type of the binder (exp "v" ty) of that
+;     name in the helper's def or relation;
+;   - a walked list %Li takes the type of the variable at the helper's call
+;     site;
+;   - an element variable takes the element type of its domain's variable;
+;   - the counter of F/UPTOn is a natural number.
+; What is shared with the compiler is only the name of a variable's symbol
+; (var-sym) and the recognizer of a type (guard-conjunct). The binders are
+; pooled per def or relation, not per rule: a conjunct agrees if it is the
+; guard of one of the types the name has there, and it is counted as
+; ambiguous if the name has more than one. A conjunct that is none of them is
+; a mismatch, and fty-idiom fails.
+
+(defun gc-binders (x acc)
+  ;; every binder (exp "x" ty) in X: (name . ty), duplicates dropped
+  (cond ((atom x) acc)
+        ((and (is x "EXP") (true-listp x) (= (len x) 3) (stringp (second x)))
+         (gc-binders (third x) (add-to-set-equal (cons (second x) (third x)) acc)))
+        (t (gc-binders (cdr x) (gc-binders (car x) acc)))))
+
+(defun gc-doms (x acc)
+  ;; every (dom "x" (var "xs")) in X: (element name . domain name)
+  (cond ((atom x) acc)
+        ((and (is x "DOM") (true-listp x) (= (len x) 3) (stringp (second x))
+              (is (third x) "VAR") (true-listp (third x)) (= (len (third x)) 2)
+              (stringp (second (third x))))
+         (add-to-set-equal (cons (second x) (second (third x))) acc))
+        (t (gc-doms (cdr x) (gc-doms (car x) acc)))))
+
+(defun gc-elt-types (elt src pool acc)
+  ;; ACC with (ELT . T) for each type (iter T list/list1/opt) SRC has in POOL
+  (cond ((endp pool) acc)
+        ((and (equal (car (car pool)) src) (is (cdr (car pool)) "ITER")
+              (true-listp (cdr (car pool))) (= (len (cdr (car pool))) 3)
+              (or (atom-is (third (cdr (car pool))) "LIST") (atom-is (third (cdr (car pool))) "LIST1")
+                  (atom-is (third (cdr (car pool))) "OPT")))
+         (gc-elt-types elt src (cdr pool) (add-to-set-equal (cons elt (second (cdr (car pool)))) acc)))
+        (t (gc-elt-types elt src (cdr pool) acc))))
+
+(defun gc-add-elts (doms pool)
+  (if (endp doms) pool
+    (gc-add-elts (cdr doms) (gc-elt-types (car (car doms)) (cdr (car doms)) pool pool))))
+
+(defun gc-close (doms pool fuel)
+  ;; nested iterations: until nothing is added
+  (let ((p2 (gc-add-elts doms pool)))
+    (if (or (zp fuel) (equal (len p2) (len pool))) p2 (gc-close doms p2 (1- fuel)))))
+
+(defun gc-pools (forms cx acc)
+  ;; (function name . pool) for each def and relation, pool = ((name . ty) ...)
+  (cond ((endp forms) acc)
+        ((is (car forms) "REC") (gc-pools (cdr forms) cx (gc-pools (cdr (car forms)) cx acc)))
+        ((and (or (is (car forms) "DEF") (is (car forms) "REL")) (stringp (second (car forms)))
+              (tbl-name (if (is (car forms) "DEF") :def :rel) (second (car forms)) cx))
+         (gc-pools (cdr forms) cx
+                   (acons (tbl-name (if (is (car forms) "DEF") :def :rel) (second (car forms)) cx)
+                          (gc-close (gc-doms (car forms) nil) (gc-binders (cddr (car forms)) nil) 8)
+                          acc)))
+        (t (gc-pools (cdr forms) cx acc))))
+
+(defun gc-parent (name pools best)
+  ;; the entry of POOLS whose function name is the longest N with NAME = N/...
+  ;; (or N. ... for a specialized def)
+  (cond ((endp pools) best)
+        ((and (has-prefix (car (car pools)) name)
+              (< (length (car (car pools))) (length name))
+              (member (char name (length (car (car pools)))) '(#\/ #\.))
+              (or (null best) (< (length (car best)) (length (car (car pools))))))
+         (gc-parent name (cdr pools) (car pools)))
+        (t (gc-parent name (cdr pools) best))))
+
+(defun gc-types-of (v pool cx)
+  ;; the types in POOL of the variables whose symbol is V
+  (cond ((endp pool) nil)
+        ((equal (var-sym (car (car pool)) cx) v)
+         (add-to-set-equal (cdr (car pool)) (gc-types-of v (cdr pool) cx)))
+        (t (gc-types-of v (cdr pool) cx))))
+
+(defun gc-guards (types v pmap cx)
+  ;; the guard conjunct of V for each of TYPES (a list1 as a list)
+  (if (endp types) nil
+    (let* ((ty (car types))
+           (ty (if (and (is ty "ITER") (true-listp ty) (= (len ty) 3) (atom-is (third ty) "LIST1"))
+                   (list (car ty) (second ty) 'list)
+                 ty))
+           (c (fsyms-to-gsyms (guard-conjunct ty v pmap cx)))
+           (rest (gc-guards (cdr types) v pmap cx)))
+      (if c (add-to-set-equal c rest) rest))))
+
+(defun gc-defuns (evs)
+  ;; the defuns of the events (those of a mutual recursion too)
+  (cond ((atom evs) nil)
+        ((and (consp (car evs)) (eq (car (car evs)) 'defun)) (cons (car evs) (gc-defuns (cdr evs))))
+        ((and (consp (car evs)) (eq (car (car evs)) 'mutual-recursion))
+         (append (gc-defuns (cdr (car evs))) (gc-defuns (cdr evs))))
+        (t (gc-defuns (cdr evs)))))
+
+(defun gc-guard-of (decls)
+  ;; the conjuncts of the :guard among a defun's forms after the formals
+  (cond ((atom decls) nil)
+        ((and (consp (car decls)) (eq (car (car decls)) 'declare) (consp (cdr (car decls)))
+              (consp (cadr (car decls))) (eq (car (cadr (car decls))) 'xargs)
+              (member :guard (cdr (cadr (car decls)))))
+         (let ((g (cadr (member :guard (cdr (cadr (car decls)))))))
+           (if (and (consp g) (eq (car g) 'and)) (cdr g) (list g))))
+        (t (gc-guard-of (cdr decls)))))
+
+(defun gc-calls (h x acc)
+  ;; the argument lists of the calls of H in X (a generated symbol is an atom)
+  (cond ((or (atom x) (gsym-p x)) acc)
+        ((equal (car x) h) (gc-calls h (cdr x) (cons (cdr x) acc)))
+        (t (gc-calls h (cdr x) (gc-calls h (car x) acc)))))
+
+(defun gc-calls-in (h pname ds acc)
+  ;; the calls of H in the defuns of its parent PNAME other than H itself
+  (cond ((endp ds) acc)
+        ((and (gsym-p (second (car ds))) (not (equal (second (car ds)) h))
+              (has-prefix pname (cdr (second (car ds)))))
+         (gc-calls-in h pname (cdr ds) (gc-calls h (cdddr (car ds)) acc)))
+        (t (gc-calls-in h pname (cdr ds) acc))))
+
+(defun gc-nths (i calls)
+  (if (endp calls) nil (add-to-set-equal (nth i (car calls)) (gc-nths i (cdr calls)))))
+
+(defun gc-position (x l i)
+  (cond ((endp l) nil) ((equal x (car l)) i) (t (gc-position x (cdr l) (1+ i)))))
+
+(defun gc-upto-p (name)
+  ;; F/UPTOn
+  (let ((i (search "/UPTO" name :from-end t)))
+    (and i (not (search "/" name :start2 (1+ i))))))
+
+(defun gc-conjuncts (cs d parent ds pmap cx acc)
+  ;; ACC = (mismatches agree ambiguous unknown counters), the conjuncts CS of
+  ;; helper defun D checked
+  (if (endp cs) acc
+    (let* ((c (car cs)) (h (second d)) (formals (third d))
+           (v (and (consp c) (consp (cdr c)) (null (cddr c)) (second c)))
+           (counter (and (gsym-p v)
+                         (or (equal v (gsym "%FUEL"))
+                             (and (gc-upto-p (cdr h)) (equal v (car formals))))))
+           (walked (and (gsym-p v) (has-prefix "%L" (cdr v))))
+           (args (and walked (gc-nths (gc-position v formals 0)
+                                      (gc-calls-in h (car parent) ds nil))))
+           (src (cond (counter nil)
+                      (walked (and (consp args) (null (cdr args)) (gsym-p (car args)) (car args)))
+                      (t v)))
+           (want (and (gsym-p src) (gc-guards (gc-types-of src (cdr parent) cx) v pmap cx)))
+           (acc (cond (counter
+                       (if (equal c (list 'natp v))
+                           (update-nth 4 (1+ (nth 4 acc)) acc)
+                         (update-nth 0 (cons (list (cdr h) c :counter) (nth 0 acc)) acc)))
+                      ((null want) (update-nth 3 (1+ (nth 3 acc)) acc))
+                      ((not (member-equal c want))
+                       (update-nth 0 (cons (list (cdr h) c :expected want) (nth 0 acc)) acc))
+                      ((cdr want) (update-nth 2 (1+ (nth 2 acc)) acc))
+                      (t (update-nth 1 (1+ (nth 1 acc)) acc)))))
+      (gc-conjuncts (cdr cs) d parent ds pmap cx acc))))
+
+(defun gc-helpers (hs ds pools helpers pmap cx acc)
+  (cond ((endp hs) acc)
+        ((and (gsym-p (second (car hs))) (member-equal (cdr (second (car hs))) helpers)
+              (gc-guard-of (cdddr (car hs))))
+         (let ((parent (gc-parent (cdr (second (car hs))) pools nil))
+               (cs (gc-guard-of (cdddr (car hs)))))
+           (gc-helpers (cdr hs) ds pools helpers pmap cx
+                       (if parent
+                           (gc-conjuncts cs (car hs) parent ds pmap cx acc)
+                         (update-nth 0 (cons (list (cdr (second (car hs))) :no-def-or-relation) (nth 0 acc)) acc)))))
+        (t (gc-helpers (cdr hs) ds pools helpers pmap cx acc))))
+
+(defun check-helper-guards (forms events helpers pmap cx)
+  ;; (mismatches agree ambiguous unknown counters); unknown: a conjunct whose
+  ;; variable has no binder of its name (a formal of the parent passed on)
+  (let ((ds (gc-defuns events)))
+    (gc-helpers ds ds (gc-pools forms cx nil) helpers pmap cx (list nil 0 0 0 0))))
+
 (defun fty-idiom-2 (target frags vars icfg state)
   (let* ((g (@ il2acl2-gen))
          (parts (cadr (member :parts g)))
@@ -1739,12 +1923,14 @@
                      (new-events (part-events new-parts))
                      (left (intersection-equal (helpers-only dropped) (collect-gsyms new-events nil)))
                      (twice (intersection-equal (car names) (all-defun-names new-events)))
+                     (gchk (check-helper-guards (first prep) new-events (cadr (member :helper-fns g)) pmap cx))
                      (clash (union-eq excl (clashing-exports (idiom-imports)
                                                              (collect-gsyms new-events (strip-cars builtins))))))
                 (cond (lost (mv (msg "il2acl2 FTY types take standard names: ~x0" lost) state))
                       (aerrs (mv (msg "il2acl2 FTY types without a place: ~x0" aerrs) state))
                       (left (mv (msg "il2acl2 FTY: dropped helpers still called: ~x0" left) state))
                       (twice (mv (msg "il2acl2 FTY: names both the types and the generated code define: ~x0" twice) state))
+                      ((car gchk) (mv (msg "il2acl2 FTY: helper guards that are not the types of the IL binders: ~x0" (car gchk)) state))
                       (t
                        (let ((state (f-put-global 'il2acl2-gen
                                                   (list* :parts new-parts :events new-events
@@ -1754,6 +1940,8 @@
                           (progn$
                           (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
                           (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature or formals (~x2 helpers recorded)~%" n-inv n-guarded (len (cadr (member :helper-fns g))))
+                          (cw "~%il2acl2 FTY: helper guards against the IL binders: ~x0 conjuncts agree, ~x1 counters, ~x2 ambiguous (the name has several types in its def or relation), ~x3 not checked; no mismatch~%"
+                              (nth 1 gchk) (nth 4 gchk) (nth 2 gchk) (nth 3 gchk))
                           (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events in ~x8 units; ~x9 generated recognizers and helpers replaced~%"
                               (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
                               (count-kind :rec kinds) (count-kind :alias kinds)

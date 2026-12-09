@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3d second pass next (guard `T` first everywhere)** (written 2026-12-09, at `94e9024` plus the S3d commit). Per-session
+> **Status: in progress, T3 S3d second pass next (guard `T` first everywhere)** (written 2026-12-09, at `fda4010` plus the cross-check commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -126,6 +126,14 @@
   - Gates pass; today's 3.0 output is byte-identical. The helper order is
     an optional argument of `%TRY-GUARDED-T`, not a new rt macro: a new
     rt name changes today's `package.lsp`.
+  - Cross-checked (2026-12-09, T3-helper-guards "Cross-check"):
+    `check-helper-guards` in `il2acl2/fty.lisp` derives the helper guard
+    types again from the IL binders in every idiom generation and fails
+    it on a mismatch; of 434 conjuncts none mismatches (415 agree, 10
+    counters, 2 ambiguous, 7 not checked). Four gaps in the compiler's
+    recorded types were closed (types left over in grammars and types,
+    element variables that did not shadow, type parameters, attempts
+    mixed in `crel-partial`); both outputs are byte-identical, gates pass.
 - **Next action: T3 S3d, guard `T` first for every function** (user
   decision 2026-12-09: option 2 of T3-helper-guards, "Decision for the
   user"). 40 of the 52 remaining losses are the `$SUBST_*` family and its

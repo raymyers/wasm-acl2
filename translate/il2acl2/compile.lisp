@@ -354,13 +354,33 @@
 ; and the helper's name into cx :helper-fns: fty-idiom gives it the guard,
 ; and the writer tries guard T first for it (rt %TRY-HELPER-GUARDED-T).
 
-(defun var-ftypes-of (ps)
-  ;; binders (exp "x" ty) -> alist "x" . ty
+(defun binder-tparams (ps)
+  ;; the names of the type parameters (typ "X") among the binders
+  (cond ((atom ps) nil)
+        ((and (consp (car ps)) (equal (sym-name (car (car ps))) "TYP")
+              (consp (cdr (car ps))) (stringp (second (car ps))))
+         (cons (second (car ps)) (binder-tparams (cdr ps))))
+        (t (binder-tparams (cdr ps)))))
+
+(defun ftype-mentions-tparam (ty tps)
+  (cond ((atom ty) nil)
+        ((and (equal (sym-name (car ty)) "VAR") (consp (cdr ty)) (member-equal (second ty) tps)) t)
+        (t (or (ftype-mentions-tparam (car ty) tps) (ftype-mentions-tparam (cdr ty) tps)))))
+
+(defun var-ftypes-of-1 (ps tps)
   (cond ((atom ps) nil)
         ((and (consp (car ps)) (equal (sym-name (car (car ps))) "EXP")
               (consp (cdr (car ps))) (stringp (second (car ps))) (consp (cddr (car ps))))
-         (acons (second (car ps)) (third (car ps)) (var-ftypes-of (cdr ps))))
-        (t (var-ftypes-of (cdr ps)))))
+         (acons (second (car ps))
+                (if (ftype-mentions-tparam (third (car ps)) tps) nil (third (car ps)))
+                (var-ftypes-of-1 (cdr ps) tps)))
+        (t (var-ftypes-of-1 (cdr ps) tps))))
+
+(defun var-ftypes-of (ps)
+  ;; binders (exp "x" ty) -> alist "x" . ty; a type that mentions a type
+  ;; parameter (typ "X") of the binders is unknown (nil), as for a def's
+  ;; parameter types (param-types, below)
+  (var-ftypes-of-1 ps (binder-tparams ps)))
 
 (defun list-ftype-p (ty)
   ;; (iter T list) or (iter T list1)
@@ -387,11 +407,18 @@
   (if (endp doms) nil (cons (dom-ftype (car doms) cx) (dom-ftypes (cdr doms) cx))))
 
 (defun elt-ftype-binds (doms cx)
-  ;; element variable . element type, for the domains whose type is known
+  ;; element variable . element type; nil where the domain's type is not
+  ;; known, so that the element variable still shadows an outer variable of
+  ;; the same name
   (cond ((endp doms) nil)
-        ((dom-ftype (car doms) cx)
-         (acons (second (car doms)) (second (dom-ftype (car doms) cx)) (elt-ftype-binds (cdr doms) cx)))
-        (t (elt-ftype-binds (cdr doms) cx))))
+        (t (acons (second (car doms))
+                  (and (dom-ftype (car doms) cx) (second (dom-ftype (car doms) cx)))
+                  (elt-ftype-binds (cdr doms) cx)))))
+
+(defun untyped-binds (names)
+  ;; variable . nil: the variables of an iteration whose types are not
+  ;; tracked (? iteration) shadow outer variables of the same names
+  (if (endp names) nil (acons (car names) nil (untyped-binds (cdr names)))))
 
 (defun cx-with-ftypes (binds cx)
   ;; cx with the variables of BINDS typed (shadowing); only with :style :idiom
@@ -599,12 +626,13 @@
      ;; (if (and d1 .. dn) (let ((x1 (car d1)) ..) (list body)) nil)
      (mv-let (ds cx) (cexps (strip-thirds doms) env cx)
        (let* ((names (dom-names doms))
-              (env2 (env-add-vars names env cx)))
-         (mv-let (b cx) (cexp body env2 cx)
+              (env2 (env-add-vars names env cx))
+              (vft (cx-get :var-ftypes cx)))
+         (mv-let (b cx) (cexp body env2 (cx-with-ftypes (untyped-binds names) cx))
            (mv (list 'if (cons 'and ds)
                      (build-steps (car-bind-steps names ds cx) (list 'list b))
                      nil)
-               cx)))))
+               (cx-put :var-ftypes vft cx))))))
     ((or (name-in it '("LIST" "LIST1")) (is it "LISTN"))
      (let* ((names (dom-names doms))
             (idx (and (is it "LISTN") (stringp (third it)) (third it)))
@@ -1872,7 +1900,13 @@
        ((endp ins) (mv nil env (cx-err "iterated premise without inputs" pr cx)))
        ((atom-is it "OPT")
         (mv-let (ds cx) (cexps (strip-thirds ins) env cx)
-          (mv-let (isteps env3 cx) (cprem-ns inner (env-add-vars in-names env cx) cx)
+          (mv-let (isteps env3 cx)
+            ;; the element variables shadow; the outputs the inner premise
+            ;; binds keep their binders' types
+            (let ((vft (cx-get :var-ftypes cx)))
+              (mv-let (isteps env3 cx)
+                (cprem-ns inner (env-add-vars in-names env cx) (cx-with-ftypes (untyped-binds in-names) cx))
+                (mv isteps env3 (cx-put :var-ftypes vft cx))))
             (let* ((pre (car-bind-steps in-names ds cx))
                    (some (cons 'and ds)))
               (if (endp outs)
@@ -2902,6 +2936,19 @@
 ;  - emitted: the attempt with the fewest failing rules (the earliest on a
 ;    tie, so :fun is kept when no other mode is better), if dropping rules
 ;    saves it
+(defun drop-helper-types (ds cx)
+  ;; cx without the recorded formal types (:fn-types) of the helpers among
+  ;; the defuns DS: these defuns are from an earlier attempt than cx, and a
+  ;; later attempt records its own helpers under the same names (F/ITER3),
+  ;; with other formals. Such a helper gets no guard (T3 S3d cross-check).
+  (cond ((endp ds) cx)
+        ((and (consp (car ds)) (eq (car (car ds)) 'defun) (gsym-p (second (car ds)))
+              (member-equal (cdr (second (car ds))) (cx-get :helper-fns cx)))
+         (drop-helper-types
+          (cdr ds)
+          (cx-put :fn-types (remove1-assoc-equal (cdr (second (car ds))) (cx-get :fn-types cx)) cx)))
+        (t (drop-helper-types (cdr ds) cx))))
+
 (defun crel-partial (xs ds bad errs0 errs1 attempts cx)
   (let* ((best (best-attempt attempts nil))
          (emit (if (salvageable best) best nil))
@@ -2931,7 +2978,8 @@
                (cx (set-modes xs :fun cx))
                (names (rel-mangled bad cx))
                (ds (append (drop-defuns-of ds names) (rel-stubs xs bad cx))))
-          (mv ds (cx-put :stubs (append (cx-get :stubs cx) names) cx)))))))
+          ;; ds is the first attempt's, cx the last one's
+          (mv ds (drop-helper-types ds (cx-put :stubs (append (cx-get :stubs cx) names) cx))))))))
 
 ; Mode table, inference per relation (wasm3 M5): the :check attempt is a
 ; fixpoint. Members that fail in :fun are demoted to :check and the group is
@@ -3336,6 +3384,9 @@
         (cgram-members (cdr xs) cx)
       (let* ((cx (cx-put :fn (tbl-name :gram (second (car xs)) cx) cx))
              (cx (cx-put :n 0 cx)) (cx (cx-put :aux nil cx)) (cx (cx-put :tparams nil cx))
+             ;; as in cmember: a production's helpers get no types from the
+             ;; last rule or clause
+             (cx (cx-put :var-types nil (cx-put :var-ftypes nil cx)))
              (nerr (len (cx-get :errs cx))))
         (mv-let (d cx) (cgram (car xs) cx)
           (let* ((ok (equal (len (cx-get :errs cx)) nerr))
@@ -3363,6 +3414,9 @@
          (cx (cx-put :n 0 cx))
          (cx (cx-put :aux nil cx))
          (cx (cx-put :tparams nil cx))
+         ;; no variable types left over from the last rule or clause: a
+         ;; type's premises are compiled without binders' types
+         (cx (cx-put :var-types nil (cx-put :var-ftypes nil cx)))
          (nerr (len (cx-get :errs cx))))
     (cond ((and (is x "DEF") (member-equal (second x) (cx-get :overrides cx)))
            (mv-let (ps more) (def-parts x)
