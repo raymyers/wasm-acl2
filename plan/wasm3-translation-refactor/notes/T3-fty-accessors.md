@@ -111,18 +111,35 @@ uses the record's FTY accessor in place of the literal translation's
    `context-p` value, as it must be for the accessors to read its fields.
    The official test suite (S5) will exercise many more records, built by
    the semantics itself.
-4. **Instructions in typing rules: not done.** The plan's S4 also names
+4. **Instructions in typing rules: dropped** (user decision 2026-12-08). The plan's S4 also names
    "typing rules on an instruction". In the idiom output a typing rule
    already takes its instruction apart by a `case-match` pattern
    (`(:LOCAL.SET X)`), one rule per instruction. An FTY form would test the
    kind and call `(instr-local.set->x i)`. T2 measured such heads at 10–15
    lines against 6 for the pattern (T2-fty-rules), so it would make the
-   rules longer. Whether to drop it is the user's call; it is recorded as
-   an open question in the plan.
+   rules longer. The user decided to drop it, for four reasons:
+   - patterns are shorter (T2's measurement above);
+   - `case-match` checks `consp` before each `car`/`cdr`, so a pattern is
+     guard-safe on any input, while an accessor carries an `instr-p` guard,
+     the cause of finding 2's losses and a cost for S3c;
+   - a pattern checks exactly what the literal translation checks, while
+     the FTY form would add an `instr-p` test;
+   - the generator writes everything, so accessors can be added later if
+     a proof needs them.
+
+   The disadvantages weighed:
+   - proofs about typing rules see `car`/`cdr` structure, not
+     `instr-kind` (cheap so far: S3's body proofs took hundredths of a
+     second);
+   - the rules spell out tags, which only matters to hand-written code;
+   - records and instructions are taken apart two ways.
+
+   Per-kind dispatch (a `case` on the tag) is a separate T3 item and
+   needs no FTY.
 
 ## Not done
 
-- Accessors on instructions (finding 4).
+- Accessors on instructions: dropped (finding 4).
 - Record updates by FTY (`change-context`): updates keep `%PUT-FIELD`.
 - Shapes of computed values (`%T572` in `Instr_ok/local.set`, now
   `(NTH X (CONTEXT->LOCALS C^U))` followed by `TRUE-LISTP`/`LEN` tests):

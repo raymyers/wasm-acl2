@@ -61,10 +61,17 @@
   - 26 functions lose verified guards (the accessor's guard is its
     record's recognizer): one more reason for S3c. Program mode unchanged.
     Certifies in 13 min 16 s.
-  - **Open question for the user**: S4 also named "typing rules on an
-    instruction". Not done: those rules already take the instruction
-    apart by a `case-match` pattern, and T2 measured FTY heads at 10–15
-    lines against 6. Drop it, or do it anyway?
+  - **Dropped (user decision 2026-12-08)**: FTY accessors on instructions
+    in typing rules, which S4 also named. Those rules keep their
+    `case-match` patterns (`(:LOCAL.SET X)`), for these reasons:
+    - T2 measured FTY heads at 10–15 lines against 6;
+    - patterns are guard-safe on any input, while accessors carry an
+      `instr-p` guard (S3c);
+    - patterns check exactly what the literal translation checks;
+    - it can be added later if a proof needs it.
+
+    Per-kind dispatch in a typing relation (a `case` on the tag) is
+    a separate T3 item (below), and needs no FTY.
 - **Next action: T3 S3c, `xargs :guard`s on the rules** of the idiom output,
   where they verify: each rule's formals typed from its relation's
   signature in the IL (`(instr-list-p %a0)`, `(context-p c^u)`), with the
@@ -253,7 +260,8 @@
   Decided 2026-12-08: **the mix**. `case-match` heads over the same data with
   the FTY recognizers as guards; FTY accessors where a rule works on one
   typed value's fields (typing rules on an instruction, functions on
-  records). Also decided: the new output is validated by the official test
+  records). Amended 2026-12-08 (user decision, T3 S4): instructions in
+  typing rules keep `case-match` patterns; accessors are for records. Also decided: the new output is validated by the official test
   suite, as today's was ([M4-conformance](../wasm3-translation/notes/M4-conformance.md)),
   not by per-rule equivalence theorems.
 
@@ -309,8 +317,8 @@
     type; output equal to S3b's with accessors mapped back; 3.0 tests on the
     idiom output as today's (26/26, 46/46, 24/24); 26 functions lose
     verified guards, program mode unchanged; certifies in 13 min 16 s;
-    gates pass, today's output unchanged. Instructions in typing rules: not
-    done, open question (Current state).
+    gates pass, today's output unchanged. Instructions in typing rules:
+    dropped, they keep their patterns (user decision 2026-12-08).
   - [ ] S5. Certify the new output and run the official test suite on it
     (feeds the test-suite item below).
 - [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
@@ -320,6 +328,9 @@
   - a helper per use site (one shared helper per iterator);
   - termination checked at run time (`%SIZE`) instead of a static measure;
   - grammar alternatives tried in turn (dispatch on the opcode byte);
+  - rules of a relation tried in turn (dispatch a typing relation on the
+    instruction's tag, a `case` with the patterns in each arm; no FTY
+    needed; from the S4 decision);
   - small repeats.
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
