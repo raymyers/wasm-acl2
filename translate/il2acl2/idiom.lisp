@@ -40,6 +40,14 @@
 ; has the value it had (the same path). Temporaries (%T...) that name a
 ; position are replaced by the pattern's variable. Checked for the 3.0
 ; output: plan/wasm3-translation-refactor/notes/T3-case-match.md.
+;
+; Since T3 L1 (notes/T3-shapes.md) the pass walks every term of a body:
+;   - a computed value's shape is a CASE-MATCH on its variable, with !v for
+;     a position that equals a variable bound before the match;
+;   - the clauses of a function are a COND, the clauses of one CASE-MATCH,
+;     or (car (or clause ...)) (see "Function clauses" below);
+;   - a chain of rule results or grammar alternatives is a flat OR;
+;   - a test a chain has already made is dropped.
 (in-package "IL2ACL2")
 (include-book "compile")
 (program)
@@ -150,16 +158,20 @@
          ((and ok (open-path-p p st)) (mv 1 (path-put :kind p (list :const c) st)))
          ;; (equal s v), v naming a leaf of the same pattern: repeat v; of
          ;; the pattern of an earlier formal (an enclosing CASE-MATCH): !v
+         ;; (the position unnamed, or named by a temporary, which v replaces)
          ((and (not ok) (gsym-p (third tm)) (open-path-p p st)
-               (null (path-get :name p st)))
+               (or (null (path-get :name p st)) (temp-sym-p (path-get :name p st))))
           (let ((q (resolve (third tm) st)))
-            (if (and q (null (path-get :kind q st))
-                     (path-get :name q st) (not (equal p q))
-                     (or (same-root-p p q)
-                         (member-equal (car p) (cdr (member-equal (car q) (st-get :roots st))))))
-                (mv 1 (st-put :pinned (cons q (st-get :pinned st))
-                              (path-put :kind p (list (if (same-root-p p q) :same :bang) q) st)))
-              (mv 0 st))))
+            (cond ((and q (null (path-get :kind q st))
+                        (path-get :name q st) (not (equal p q))
+                        (or (same-root-p p q)
+                            (member-equal (car p) (cdr (member-equal (car q) (st-get :roots st))))))
+                   (mv 1 (st-put :pinned (cons q (st-get :pinned st))
+                                 (path-put :kind p (list (if (same-root-p p q) :same :bang) q) st))))
+                  ;; v bound before the match (a computed value's pattern): !v
+                  ((and (null q) (member-equal (third tm) (st-get :outer st)))
+                   (mv 1 (path-put :kind p (list :outer (third tm)) st)))
+                  (t (mv 0 st)))))
          (t (mv 0 st))))))
    (t (mv 0 st))))
 
@@ -171,6 +183,7 @@
      ;; the spec's name for a whole formal: the formal takes that name
      ;; (renamed in the whole function at the end)
      ((and (null (cdr p)) (not (temp-sym-p v)) (equal e (car p))
+           (not (st-get :no-rename st))
            (not (assoc-equal e (st-get :renames st))))
       (mv t (st-put :bound (cons v (st-get :bound st))
                     (st-put :alias (acons v p (st-get :alias st))
@@ -215,10 +228,18 @@
 (defun canon (p st)
   ;; the variable that holds position p after the match
   (let ((k (path-get :kind p st)))
-    (if (and (consp k) (member-eq (car k) '(:same :bang))) (canon (second k) st) (path-get :name p st))))
+    (cond ((and (consp k) (member-eq (car k) '(:same :bang))) (canon (second k) st))
+          ((and (consp k) (eq (car k) :outer)) (second k))
+          (t (path-get :name p st)))))
 
 (defun leaf-path-p (p st)
-  (let ((k (path-get :kind p st))) (or (null k) (member-eq (car k) '(:same :bang)))))
+  (let ((k (path-get :kind p st))) (or (null k) (member-eq (car k) '(:same :bang :outer)))))
+
+(defun bang-gsym-p (x)
+  (and (gsym-p x) (stringp (cdr x)) (< 1 (length (cdr x))) (eql (char (cdr x) 0) #\!)))
+
+(defun bang-of (v) (gsym (concatenate 'string "!" (cdr v))))
+(defun bang-target (x) (gsym (subseq (cdr x) 1 (length (cdr x)))))
 
 (defun subst-alist (aliases st)
   ;; (v . c) for each variable v bound to a position whose variable is c /= v
@@ -229,7 +250,9 @@
         (subst-alist (cdr aliases) st)))))
 
 (defun subst-gsyms (x al)
-  (cond ((gsym-p x) (let ((b (assoc-equal x al))) (if b (cdr b) x)))
+  (cond ((bang-gsym-p x)
+         (let ((b (assoc-equal (bang-target x) al))) (if (and b (gsym-p (cdr b))) (bang-of (cdr b)) x)))
+        ((gsym-p x) (let ((b (assoc-equal x al))) (if b (cdr b) x)))
         ((atom x) x)
         ((eq (car x) 'quote) x)
         (t (cons (subst-gsyms (car x) al) (subst-gsyms (cdr x) al)))))
@@ -260,15 +283,13 @@
     (cond ((equal k '(:cons))
            (cons (pat (append p (list 'car)) st used) (pat (append p (list 'cdr)) st used)))
           ((and (consp k) (eq (car k) :const)) (const-pat (second k)))
-          ((and (consp k) (eq (car k) :bang)) (gsym (concatenate 'string "!" (cdr (canon p st)))))
+          ((and (consp k) (member-eq (car k) '(:bang :outer))) (bang-of (canon p st)))
           (t (let ((v (canon p st)))
                (if (and v (member-equal v used)) v '&))))))
 
 (defun pat-vars (x)
   ;; the variables a pattern binds (not the !v it refers to)
-  (cond ((gsym-p x) (if (and (stringp (cdr x)) (< 0 (length (cdr x))) (eql (char (cdr x) 0) #\!))
-                        nil
-                      (list x)))
+  (cond ((gsym-p x) (if (bang-gsym-p x) nil (list x)))
         ((atom x) nil)
         ((eq (car x) 'quote) nil)
         (t (append (pat-vars (car x)) (pat-vars (cdr x))))))
@@ -283,37 +304,275 @@
         ((member-equal (car xs) ys) (not-in (cdr xs) ys))
         (t (cons (car xs) (not-in (cdr xs) ys)))))
 
+(defun match-arm (root st used body)
+  ;; a CASE-MATCH clause: the pattern of ROOT, then BODY
+  (let* ((pt (pat (list root) st used))
+         (vs (remove-duplicates-equal (pat-vars pt)))
+         (unused (not-in vs (st-get :body-fv st))))
+    (if unused (list pt (ignorable-decl unused) body) (list pt body))))
+
 (defun nest-matches (roots st used body)
   (if (endp roots) body
-    (let* ((pt (pat (list (car roots)) st used))
-           (vs (remove-duplicates-equal (pat-vars pt)))
-           (unused (not-in vs (st-get :body-fv st))))
-      (list 'case-match (car roots)
-            (if unused
-                (list pt (ignorable-decl unused) (nest-matches (cdr roots) st used body))
-              (list pt (nest-matches (cdr roots) st used body)))))))
+    (list 'case-match (car roots)
+          (match-arm (car roots) st used (nest-matches (cdr roots) st used body)))))
 
-; The body of a function with formals FORMALS, its heads as patterns; the
-; body unchanged when no formal has a shape.
-(defun idiom-body (body formals)
-  ;; (mv body renames): renames, (formal . name), apply to the whole function
-  (mv-let (steps final) (flat-steps body)
-    (let ((st (list (cons :kind nil) (cons :name nil) (cons :alias nil) (cons :pinned nil)
-                    (cons :roots formals) (cons :bound formals) (cons :resid nil)
-                    (cons :renames nil))))
-      (mv-let (rest st) (walk steps st)
-        (let ((roots (shaped-roots formals st)))
-          (if (and (null roots) (null (st-get :renames st))) (mv body nil)
-            (let* ((al (subst-alist (st-get :alias st) st))
-                   (core-steps (subst-gsyms (append (reverse (st-get :resid st)) rest) al))
-                   (fin (subst-gsyms final al))
-                   (fv0 (term-fv (build-steps core-steps fin) nil nil))
-                   (extra (spelled-out-binds (st-get :name st) st fv0))
-                   (core (build-steps (append extra core-steps) fin))
-                   (fv (term-fv core nil nil))
-                   (used (append fv (repeated-names (st-get :pinned st) st)))
-                   (st (st-put :body-fv fv st)))
-              (mv (nest-matches roots st used core) (st-get :renames st)))))))))
+; --- Free variables of a term that may hold CASE-MATCH and COND ----------
+
+(defun pat-bangs (x)
+  ;; the variables a pattern refers to as !v
+  (cond ((gsym-p x) (if (bang-gsym-p x) (list (bang-target x)) nil))
+        ((atom x) nil)
+        ((eq (car x) 'quote) nil)
+        (t (append (pat-bangs (car x)) (pat-bangs (cdr x))))))
+
+(mutual-recursion
+ (defun ifv (x bound acc)
+   (cond ((gsym-p x) (if (or (member-equal x bound) (member-equal x acc)) acc (append acc (list x))))
+         ((atom x) acc)
+         ((member-eq (car x) '(let let*)) (ifv-binds (cadr x) (cddr x) bound acc))
+         ((eq (car x) 'declare) acc)
+         ((eq (car x) 'quote) acc)
+         ((eq (car x) 'case-match) (ifv-arms (cddr x) bound (ifv (cadr x) bound acc)))
+         ((eq (car x) 'cond) (ifv-lists (cdr x) bound acc))
+         (t (ifv-list (cdr x) bound acc))))
+ (defun ifv-binds (binds body bound acc)
+   (if (atom binds)
+       (ifv-list body bound acc)
+     (ifv-binds (cdr binds) body (cons (car (car binds)) bound)
+                (ifv (cadr (car binds)) bound acc))))
+ (defun ifv-arms (arms bound acc)
+   (if (atom arms) acc
+     (ifv-arms (cdr arms) bound
+               (ifv-list (cdr (car arms)) (append (pat-vars (car (car arms))) bound)
+                         (ifv-list (pat-bangs (car (car arms))) bound acc)))))
+ (defun ifv-lists (ls bound acc)
+   (if (atom ls) acc (ifv-lists (cdr ls) bound (ifv-list (car ls) bound acc))))
+ (defun ifv-list (l bound acc)
+   (if (atom l) acc (ifv-list (cdr l) bound (ifv (car l) bound acc)))))
+
+; --- Matching a chain against roots ---------------------------------------
+
+; The chain STEPS / FINAL with the shapes of ROOTS (variables bound outside
+; the chain: formals, or one computed value) taken out as patterns:
+; (mv shaped-roots st used core-steps final). The chain is then
+;   (nest-matches shaped-roots st used <core-steps, final>).
+; OUTER: the other variables bound outside the chain (a test that a
+; position equals one of them is !v in the pattern).
+(defun match-parts (steps final roots outer no-rename)
+  (let ((st (list (cons :kind nil) (cons :name nil) (cons :alias nil) (cons :pinned nil)
+                  (cons :roots roots) (cons :bound (append roots outer)) (cons :resid nil)
+                  (cons :renames nil) (cons :outer outer) (cons :no-rename no-rename))))
+    (mv-let (rest st) (walk steps st)
+      (let* ((al (subst-alist (st-get :alias st) st))
+             (core0 (subst-gsyms (append (reverse (st-get :resid st)) rest) al))
+             (fin (subst-gsyms final al))
+             (fv0 (ifv (build-steps core0 fin) nil nil))
+             (core (append (spelled-out-binds (st-get :name st) st fv0) core0))
+             (fv (ifv (build-steps core fin) nil nil))
+             (used (append fv (repeated-names (st-get :pinned st) st)))
+             (st (st-put :body-fv fv st)))
+        (mv (shaped-roots roots st) st used core fin)))))
+
+; Shapes of computed values (T3, "shape checks spelled out"): a binding
+; (v := e) followed by shape tests on v becomes
+;   (let* ((v e)) (case-match v (pattern rest)))
+; The chain (reverse PRE) ++ STEPS, FIN as a term.
+(defun drop-known (known v)
+  ;; the tests that don't mention v
+  (cond ((endp known) nil)
+        ((gsym-occurs v (car known)) (drop-known (cdr known) v))
+        (t (cons (car known) (drop-known (cdr known) v)))))
+
+; KNOWN: the tests the chain has already made (a test made again is dropped).
+(defun nest-computed (pre steps fin known)
+  (cond ((endp steps) (build-steps (reverse pre) fin))
+        ((eq (car (car steps)) :test)
+         (if (member-equal (cadr (car steps)) known)
+             (nest-computed pre (cdr steps) fin known)
+           (nest-computed (cons (car steps) pre) (cdr steps) fin (cons (cadr (car steps)) known))))
+        ((and (eq (car (car steps)) :bind) (gsym-p (cadr (car steps))))
+         (let* ((v (cadr (car steps)))
+                (known (drop-known known v))
+                (outer (remove-equal v (ifv (build-steps (cdr steps) fin) nil nil))))
+           (mv-let (roots st used core fin2) (match-parts (cdr steps) fin (list v) outer t)
+             (if roots
+                 (build-steps (reverse (cons (car steps) pre))
+                              (nest-matches roots st used (nest-computed nil core fin2 known)))
+               (nest-computed (cons (car steps) pre) (cdr steps) fin known)))))
+        (t (nest-computed (cons (car steps) pre) (cdr steps) fin known))))
+
+; --- Terms ------------------------------------------------------------------
+
+(defun r-let-p (x)
+  ;; (let ((%R c)) (declare (ignorable %R)) (if %R then rest)): (list c then rest)
+  (and (true-listp x) (= (len x) 4) (eq (car x) 'let)
+       (let ((b (second x)) (i (fourth x)) (r (gsym "%R")))
+         (and (consp b) (null (cdr b)) (true-listp (car b)) (= (len (car b)) 2)
+              (equal (car (car b)) r)
+              (equal (third x) (ignorable-decl (list r)))
+              (true-listp i) (= (len i) 4) (eq (car i) 'if) (equal (second i) r)
+              (list (cadr (car b)) (third i) (fourth i))))))
+
+(defun or-chain-p (x)   ; first non-NIL of results: (if %R %R rest)
+  (let ((p (r-let-p x))) (and p (equal (second p) (gsym "%R")) p)))
+
+(defun clause-chain-p (x) ; first clause that applies: (if %R (car %R) rest)
+  (let ((p (r-let-p x))) (and p (equal (second p) (list 'car (gsym "%R"))) p)))
+
+(mutual-recursion
+ (defun xform (x)
+   (cond ((or (atom x) (gsym-p x) (member-eq (car x) '(quote declare))) x)
+         ((or-chain-p x)
+          (let ((a (xform (first (or-chain-p x)))) (r (xform (third (or-chain-p x)))))
+            (cond ((null r) a)
+                  ((and (consp r) (eq (car r) 'or)) (list* 'or a (cdr r)))
+                  (t (list 'or a r)))))
+         (t (mv-let (steps fin) (flat-steps x)
+              (if steps
+                  (nest-computed nil (xform-steps steps) (xform fin) nil)
+                (cons (if (or (atom (car x)) (gsym-p (car x))) (car x) (xform (car x)))
+                      (xform-list (cdr x))))))))
+ (defun xform-list (l)
+   (if (atom l) l (cons (xform (car l)) (xform-list (cdr l)))))
+ (defun xform-steps (steps)
+   (cond ((endp steps) nil)
+         ((eq (car (car steps)) :test)
+          (cons (list :test (xform (cadr (car steps)))) (xform-steps (cdr steps))))
+         (t (cons (list* :bind (cadr (car steps)) (xform (cddr (car steps))))
+                  (xform-steps (cdr steps)))))))
+
+; --- Function clauses -------------------------------------------------------
+;
+; A function with several clauses is today
+;   (let ((%R clause1)) (if %R (car %R) (let ((%R clause2)) ...)))
+; each clause a chain that ends in (list result). A clause becomes
+;   - a COND clause when it is tests, then bindings: ((and tests) result);
+;   - a CASE-MATCH clause when it is a pattern of one formal, then
+;     bindings: (pattern result); consecutive ones on the same formal share
+;     one CASE-MATCH, the rest of the clauses under its last clause, &;
+;   - otherwise it stays wrapped, (list result) or NIL, with its heads as
+;     patterns; consecutive ones are (car (or clause ...)), or today's
+;     (let ((%R (or clause ...))) (if %R (car %R) rest)) before other clauses.
+; A spec name for a whole formal (v := formal) is replaced by the formal; the
+; formal takes the name when the clauses agree on it.
+
+(defun alias-steps (steps formals al acc)
+  ;; (mv steps al): the (v := formal) bindings taken out, as al (v . formal)
+  (if (endp steps) (mv (reverse acc) al)
+    (let ((s (subst-gsyms (car steps) al)))
+      (if (and (eq (car s) :bind) (gsym-p (cadr s)) (not (temp-sym-p (cadr s)))
+               (member-equal (cddr s) formals)
+               (not (member-equal (cadr s) formals))
+               (not (assoc-equal (cadr s) al)))
+          (alias-steps (cdr steps) formals (acons (cadr s) (cddr s) al) acc)
+        (alias-steps (cdr steps) formals al (cons s acc))))))
+
+(defun all-binds-p (steps)
+  (or (endp steps) (and (eq (car (car steps)) :bind) (all-binds-p (cdr steps)))))
+
+(defun list1-p (x) (and (true-listp x) (= (len x) 2) (eq (car x) 'list)))
+
+(defun clause-arm (c formals)
+  ;; (mv arm aliases); arm: (:cond test value) | (:match formal clause) | (:gen term)
+  (mv-let (steps fin) (flat-steps c)
+    (mv-let (steps al) (alias-steps steps formals nil nil)
+      (mv-let (roots st used core fin) (match-parts (xform-steps steps) (xform (subst-gsyms fin al))
+                                                    formals nil t)
+        (let* ((ts (take-tests core)) (after (nthcdr (len ts) core)))
+          (cond ((and (list1-p fin) (null roots) (all-binds-p after))
+                 (mv (list :cond (cond ((null ts) t) ((null (cdr ts)) (car ts)) (t (cons 'and ts)))
+                           (build-steps after (second fin)))
+                     al))
+                ((and (list1-p fin) roots (null (cdr roots)) (all-binds-p core))
+                 (mv (list :match (car roots)
+                           (match-arm (car roots) st used (build-steps core (second fin))))
+                     al))
+                (t (mv (list :gen (nest-matches roots st used (nest-computed nil core fin nil))) al))))))))
+
+(defun clause-arms (cs formals)
+  ;; (mv arms aliases)
+  (if (endp cs) (mv nil nil)
+    (mv-let (a al) (clause-arm (car cs) formals)
+      (mv-let (as als) (clause-arms (cdr cs) formals)
+        (mv (cons a as) (append al als))))))
+
+(defun take-gens (arms)
+  ;; the terms of the leading (:gen term) arms
+  (if (and (consp arms) (eq (car (car arms)) :gen))
+      (cons (second (car arms)) (take-gens (cdr arms)))
+    nil))
+
+(defun asm-clauses (arms tail)
+  (if (endp arms) tail
+    (let ((a (car arms)))
+      (cond
+       ((eq (car a) :cond)
+        (if (eq (second a) t) (third a) ; always applies: the later clauses are unreachable
+          (let ((r (asm-clauses (cdr arms) tail)) (cl (list (second a) (third a))))
+            (cond ((null r) (list 'cond cl))
+                  ((and (consp r) (eq (car r) 'cond)) (list* 'cond cl (cdr r)))
+                  (t (list 'cond cl (list t r)))))))
+       ((eq (car a) :match)
+        (let ((r (asm-clauses (cdr arms) tail)) (x (second a)))
+          (cond ((null r) (list 'case-match x (third a)))
+                ((and (consp r) (eq (car r) 'case-match) (equal (second r) x))
+                 (list* 'case-match x (third a) (cddr r)))
+                (t (list 'case-match x (third a) (list '& r))))))
+       ;; clauses that stay wrapped: the first that applies, by OR
+       (t (let* ((gs (take-gens arms))
+                 (r (asm-clauses (nthcdr (len gs) arms) tail))
+                 (w (if (cdr gs) (cons 'or gs) (car gs)))
+                 (rv (gsym "%R")))
+            (if (null r) (list 'car w)
+              (list 'let (list (list rv w)) (ignorable-decl (list rv))
+                    (list 'if rv (list 'car rv) r)))))))))
+
+(defun collect-clauses (x)
+  ;; (mv clauses tail)
+  (let ((p (clause-chain-p x)))
+    (if p
+        (mv-let (cs tail) (collect-clauses (third p)) (mv (cons (first p) cs) tail))
+      (mv nil x))))
+
+(defun names-for (f al)
+  (cond ((endp al) nil)
+        ((equal (cdr (car al)) f) (add-to-set-equal (car (car al)) (names-for f (cdr al))))
+        (t (names-for f (cdr al)))))
+
+(defun clause-renames (formals all al body)
+  ;; a formal takes the spec's name when every clause that names it agrees
+  (if (endp formals) nil
+    (let ((ns (names-for (car formals) al)))
+      (if (and ns (null (cdr ns)) (not (member-equal (car ns) all))
+               (not (gsym-occurs (car ns) body)))
+          (acons (car formals) (car ns) (clause-renames (cdr formals) all al body))
+        (clause-renames (cdr formals) all al body)))))
+
+; The body of a function with formals FORMALS, in the idiom style:
+; (mv body renames); renames, (formal . name), apply to the whole function.
+(mutual-recursion
+ (defun idiom-top (body formals no-rename)
+   (cond ((clause-chain-p body)
+          (mv-let (cs tail) (collect-clauses body)
+            (mv-let (arms al) (clause-arms cs formals)
+              (let ((new (asm-clauses arms (xform tail))))
+                (mv new (and (not no-rename) (clause-renames formals formals al new)))))))
+         ((and (consp body) (eq (car body) 'or) (true-listp body))
+          (mv (cons 'or (idiom-top-list (cdr body) formals)) nil))
+         (t (mv-let (steps fin) (flat-steps body)
+              (if steps
+                  (mv-let (roots st used core fin)
+                    (match-parts (xform-steps steps) (xform fin) formals nil no-rename)
+                    (mv (nest-matches roots st used (nest-computed nil core fin nil))
+                        (st-get :renames st)))
+                (mv (xform body) nil))))))
+ (defun idiom-top-list (l formals)
+   (if (endp l) nil
+     (mv-let (b renames) (idiom-top (car l) formals t)
+       (declare (ignore renames))
+       (cons b (idiom-top-list (cdr l) formals))))))
+
+(defun idiom-body (body formals) (idiom-top body formals nil))
 
 ; --- Events ----------------------------------------------------------------
 

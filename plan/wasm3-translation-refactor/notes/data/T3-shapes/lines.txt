@@ -1,0 +1,37 @@
+# non-blank lines per part: before (HEAD c2827c1) / after
+0_1-aux_vars.lisp                        56     63
+0_2-aux_num.lisp                         60     33
+0_3-aux_seq.lisp                        398    258
+1_1-syntax_values.lisp                 1497   1265
+1_2-syntax_types.lisp                  3822   2514
+1_3-syntax_instructions.lisp          10559   6849
+1_4-syntax_modules.lisp                1119    893
+2_0-validation_contexts.lisp            581    527
+2_1-validation_types.lisp              3035   2516
+2_2-validation_subtyping.lisp           383    344
+2_3-validation_instructions.lisp       9376   6178
+2_4-validation_modules.lisp            1727   1662
+3_0-numerics_relaxed.lisp                97     71
+3_1-numerics_scalar.lisp               1618    628
+3_2-numerics_vector.lisp               6726   4337
+4_0-execution_configurations.lisp      2071   1623
+4_1-execution_values.lisp               853    771
+4_2-execution_types.lisp                 76     46
+4_3-execution_instructions.lisp       13269   9795
+4_4-execution_modules.lisp             3345   1840
+5_1-binary_values.lisp                  883    799
+5_2-binary_types.lisp                  1316   1137
+5_3-binary_instructions.lisp          34976  10296
+5_4-binary_modules.lisp                4729   4292
+all                                  102572  58737
+
+# occurrences: before / after
+(TRUE-LISTP            2401   1162
+(EQUAL (ACL2::LEN      1265    192
+(CONSP                 2007    981
+CASE-MATCH              924   2307
+(CAR                   6348   4272
+(CDR                   6381   3310
+LET ((%R                961    161
+(COND                     2     67
+(OR                     573    678

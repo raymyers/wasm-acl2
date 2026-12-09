@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 "Remove the sources of length" next** (written 2026-12-09, at `e422768` plus the S5 commit). Per-session
+> **Status: in progress, T3 "Remove the sources of length": L1 done, L2 next** (written 2026-12-09, at `c2827c1` plus the L1 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -186,15 +186,46 @@
     recurred in the idiom run.
   - No hypotheses added. Gates: `make -C translate check` passes; the
     translator and both outputs are unchanged.
-- **Next action: T3 "Remove the sources of length"** listed in
-  `translate/idiom/NOTES.md` (shape checks of computed values and function
-  clauses, two functions per relation, a helper per use site, run-time
-  termination checks, grammar alternatives tried in turn, typing rules
-  tried in turn, small repeats). Read `translate/idiom/NOTES.md` and
-  [T3-case-match](notes/T3-case-match.md) first. Check each change with
-  `make spec SPEC=3.0 STYLE=idiom` against
-  `notes/data/T3-conformance/` (`compare.sh`): every script should give
-  the same command results, `call_indirect` up to where it is cut off.
+- **L1 is done: shapes of computed values and function clauses**
+  ([T3-shapes](notes/T3-shapes.md)), the first point of T3 "Remove the
+  sources of length":
+  - The `case-match` pass (`il2acl2/idiom.lisp`) walks every term.
+    Computed values are matched by a nested `case-match`, with `!v` for a
+    variable bound earlier. Function clauses are a `cond`, a
+    `case-match` with a clause per spec clause, or `(car (or …))` where
+    a clause has tests after its pattern. Chains of rule results and
+    grammar alternatives are a flat `or`. Repeated tests are dropped.
+  - Non-blank lines 102,572 → 58,737. The binary instructions part is
+    34,976 → 10,296: the decoder's 498 alternatives no longer nest. They
+    are still tried in turn.
+  - Modes `:guards` 887 → 893, program mode 132 → 103, none lost. The 29
+    functions of the binary decoder are now in logic mode.
+  - The idiom output starts with a lemma, `%EQUAL-LEN-CONSTANT`
+    (`with-len-lemma` in `il2acl2/fty.lisp`), enabled throughout.
+    Without it 10 functions lose verified guards (callers of functions
+    that became `case-match`es).
+  - Certifies in 17 min 32 s (27 min 59 s before).
+  - 732 of 784 changed logic-mode bodies are proved equal as terms to the
+    old bodies; 52 ran out of 120 s (50 numerics functions with many
+    clauses, `GRAM/BINSTR`, `STEP_READ/R-MEMORY.FILL-SUCC`); 65 changed
+    functions are in program mode. All are tested, not proved, by the
+    official suite.
+  - Official suite on the new output: 63,935 of 63,946, S5's totals and
+    failure kinds; 257 of 258 scripts identical to today's.
+  - 3.0 tests on the idiom output unchanged; gates pass; today's output
+    unchanged. No hypotheses added.
+- **Next action: L2 of T3 "Remove the sources of length"**, two
+  functions per relation (emit the computing one, derive the check),
+  then L3–L7 in the order of the task list. Read
+  `translate/idiom/NOTES.md`, [T3-case-match](notes/T3-case-match.md)
+  and [T3-shapes](notes/T3-shapes.md) first. Check each change:
+  - bodies with `notes/data/T3-shapes/body-equal.lsp` against the output
+    before the change (it takes two hours unless the 52 slow functions
+    are skipped: `(assign skip …)`);
+  - modes against `notes/data/T3-shapes/modes-shapes.lsp`;
+  - `make spec SPEC=3.0 STYLE=idiom` against `notes/data/T3-conformance/`
+    (`compare.sh`): every script should give the same command results,
+    `call_indirect` up to where it is cut off.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -461,17 +492,32 @@
     in the same session; outside `gc/` 57,042 / 57,048 against 57,044 /
     57,050; the only failures are the same six `:TIME`s; loads 3.8 s
     slower, runs as fast or faster.
-- [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
-  - shape checks spelled out (use patterns or FTY instead; S3 did this for
-    shapes of formals, not yet for computed values or function clauses);
-  - two functions per relation (emit the computing one, derive the check);
-  - a helper per use site (one shared helper per iterator);
-  - termination checked at run time (`%SIZE`) instead of a static measure;
-  - grammar alternatives tried in turn (dispatch on the opcode byte);
-  - rules of a relation tried in turn (dispatch a typing relation on the
-    instruction's tag, a `case` with the patterns in each arm; no FTY
-    needed; from the S4 decision);
-  - small repeats.
+- [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`.
+  Stages (each certified and committed on its own):
+  - [x] L1. Shape checks spelled out (use patterns or FTY instead; S3 did
+    this for shapes of formals, not yet for computed values or function
+    clauses). Done 2026-12-09 ([T3-shapes](notes/T3-shapes.md)): nested
+    `case-match` on computed values with `!v`, clauses as `cond` /
+    `case-match` / `(car (or …))`, chains as flat `or`; non-blank lines
+    102,572 → 58,737; modes `:guards` 887 → 893, program 132 → 103, none
+    lost (with a `len` lemma at the head of the output); certifies in
+    17 min 32 s (27 min 59 s); 732 of 784 changed logic-mode bodies
+    proved equal to the old, 52 out of time, 65 program mode; official
+    suite 63,935 of 63,946 as at S5; gates pass, today's output
+    unchanged.
+  - [ ] L2. Two functions per relation (emit the computing one, derive
+    the check).
+  - [ ] L3. A helper per use site (one shared helper per iterator).
+  - [ ] L4. Termination checked at run time (`%SIZE`) instead of a static
+    measure.
+  - [ ] L5. Grammar alternatives tried in turn (dispatch on the opcode
+    byte). Since L1 the alternatives are a flat `or`, which removed the
+    length (binary instructions 34,976 → 10,296 lines); the dispatch
+    itself is not done.
+  - [ ] L6. Rules of a relation tried in turn (dispatch a typing relation
+    on the instruction's tag, a `case` with the patterns in each arm; no
+    FTY needed; from the S4 decision).
+  - [ ] L7. Small repeats.
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
   user decision 2026-12-08).

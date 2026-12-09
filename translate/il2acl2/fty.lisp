@@ -1875,6 +1875,24 @@
   (let ((ds (gc-defuns events)))
     (gc-helpers ds ds (gc-pools forms cx nil) helpers pmap cx (list nil 0 0 0 0))))
 
+;; CASE-MATCH tests a list of n elements as n CONSPs and a final NIL; the
+;; recognizers and today's shape tests say TRUE-LISTP and (LEN x) = n. This
+;; rule, first in the idiom output, relates the two in its guard and
+;; termination proofs (T3-shapes: without it ten functions whose callees
+;; became CASE-MATCHes lose their verified guards).
+(defun len-lemma ()
+  (let ((x (gsym "L")) (n (gsym "N")))
+    (list 'defthm (gsym "%EQUAL-LEN-CONSTANT")
+          (list 'implies (list 'and (list 'syntaxp (list 'quotep n)) (list 'natp n))
+                (list 'equal (list 'equal (list 'len x) n)
+                      (list 'if (list 'zp n) (list 'atom x)
+                            (list 'and (list 'consp x)
+                                  (list 'equal (list 'len (list 'cdr x)) (list '1- n)))))))))
+
+(defun with-len-lemma (parts)
+  (if (endp parts) parts
+    (cons (cons (car (car parts)) (cons (len-lemma) (cdr (car parts)))) (cdr parts))))
+
 (defun fty-idiom-2 (target frags vars icfg state)
   (let* ((g (@ il2acl2-gen))
          (parts (cadr (member :parts g)))
@@ -1920,6 +1938,7 @@
               (mv-let (new-parts n-guarded)
                 (guarded-parts (splice-parts parts 0 recs anchored) (cadr (member :fn-types g)) pmap cx 0)
               (let* (
+                     (new-parts (with-len-lemma new-parts))
                      (new-events (part-events new-parts))
                      (left (intersection-equal (helpers-only dropped) (collect-gsyms new-events nil)))
                      (twice (intersection-equal (car names) (all-defun-names new-events)))
