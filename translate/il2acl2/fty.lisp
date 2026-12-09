@@ -2,12 +2,13 @@
 ; (plan/wasm3-translation-refactor T3 S2). Moved from the prototype
 ; translate/idiom/fty/gen (T1), which wrote one recursive group at a time.
 ;
-; Run after the main translator run, by `make gen SPEC=3.0 STYLE=idiom`
-; (il2acl2/run-fty.lsp). Writes into the idiom output directory:
-;   package-fty.lsp  the package of the FTY types (W<major>SF): ACL2's exports,
-;                    the Common Lisp symbols and the standard names (B*,
-;                    DEFINE, ...), minus every name the types define or use
-;   syntax.lisp      the types, in IL order, after the idiom book (wasm3)
+; Run between the main translator's two phases, by `make gen SPEC=3.0
+; STYLE=idiom` (il2acl2/run-idiom.lsp; fty-idiom at the end of this file):
+; the types go into the parts of the idiom output at their IL position, in
+; its package (W<major>S), and take the generated recognizers' names (T3
+; S3b), so the rules' type tests call them. The package imports ACL2's
+; exports and the standard names (B*, DEFINE, ...), minus every name the
+; generated code or the types define or use.
 ;
 ; Every syntax definition without parameters becomes a fixtype:
 ;   - a variant with tagged cases: DEFTAGSUM :layout :list;
@@ -15,8 +16,10 @@
 ;   - a record: a one-product DEFFLEXSUM;
 ;   - an alias of one of those: DEFFIXTYPE naming its functions;
 ;   - anything else (elided newtypes such as uN, aliases of primitives, of
-;     parameterized instances or of iterations): a leaf, a fixtype around the
-;     generated recognizer, with its basic fact (natp-when-u32-p, ...).
+;     parameterized instances or of iterations): a leaf, a fixtype of the
+;     generated recognizer (or of NAME-P/FTY, a guard-T wrapper, when its
+;     guards are not verified), with its basic fact (natp-when-u32-p, ...).
+; An enumeration's recognizer is enabled, as the generated one was.
 ; A recursive group is one DEFTYPES when its FTY references form a cycle;
 ; otherwise each type is its own event, ordered. A variant named in the idiom
 ; config's :families entry (instr) is split into the spec's families
@@ -81,6 +84,22 @@
             (prefix-of-any-kept b *fty-kept-names*))
         (concatenate 'string b "^R")
       b)))
+
+; A type's recognizer: the generated one's name (VAL-P, STATE-P), which its
+; FTY type takes over or, for a leaf, keeps. A type named with ^R says so by
+; :PRED (pred-opt).
+(defun type-pred (id cx) (gsym (tbl-name :typ id cx)))
+
+; The recognizer of a type's fixtype: a leaf whose generated recognizer's
+; guards are not verified has NAME-P/FTY (cx :fty-wrapped, leaf-events).
+(defun fixtype-pred (id cx)
+  (if (member-equal id (cx-get :fty-wrapped cx))
+      (gsym (concatenate 'string (tbl-name :typ id cx) "/FTY"))
+    (type-pred id cx)))
+
+(defun pred-opt (id cx)
+  (and (not (equal (fty-base id cx) (typ-base id cx)))
+       (list :pred (type-pred id cx))))
 
 ; A generated recognizer of today's output, to run for witnesses.
 (defun wit-sym (name cx) (intern$ name (cx-get :witness-pkg cx)))
@@ -496,15 +515,19 @@
    (let ((fs (insts-facts (cddr (typ-form id cx)) d cx)))
      (and (consp fs) (car fs) (equal (remove-duplicates-equal fs) (list (car fs))) (car fs)))))
 
-(defun leaf-events (id wit cx)
-  ;; NAME-P: the generated recognizer with guard T (disabled), its fixtype and
-  ;; its basic fact
-  (let* ((name (fty-base id cx)) (x (fsym "X")) (pred (fs name "-P"))
+(defun leaf-events (id wit verified cx)
+  ;; the fixtype of the generated recognizer NAME-P, which stays, and its
+  ;; basic fact. FTY needs a guard-verified recognizer: when today's twin's
+  ;; guards are not verified (u32: un has none), the fixtype's is
+  ;; NAME-P/FTY, NAME-P through EC-CALL (disabled).
+  (let* ((name (fty-base id cx)) (x (fsym "X")) (gen (type-pred id cx))
+         (pred (if verified gen (fixtype-pred id cx)))
          (fact (typ-fact id 8 cx)))
-    (append (list (list 'defun pred (list x)
-                        (list 'declare (list 'xargs :guard t))
-                        (list 'ec-call (list (gsym (tbl-name :typ id cx)) x)))
-                  (list 'in-theory (list 'disable pred)))
+    (append (and (not verified)
+                 (list (list 'defun pred (list x)
+                             (list 'declare (list 'xargs :guard t))
+                             (list 'ec-call (list gen x)))
+                       (list 'in-theory (list 'disable pred))))
             (fixtype-events name pred wit)
             (and fact
                  (list (list 'defthm (fs (symbol-name fact) "-WHEN-" name "-P")
@@ -520,9 +543,14 @@
       (mv-let (found wit state)
         (first-accepted (wit-sym (tbl-name :typ (car ids) cx) cx) nil vs state)
         (mv-let (evs errs state) (leaves-events (cdr ids) cx state)
-          (if found
-              (mv (append (leaf-events (car ids) wit cx) evs) errs state)
-            (mv evs (cons (list :no-leaf-witness (car ids)) errs) state)))))))
+          (cond (found (mv (append (leaf-events (car ids) wit
+                                                (eq (acl2::getpropc (wit-sym (tbl-name :typ (car ids) cx) cx)
+                                                                    'acl2::symbol-class nil (w state))
+                                                    :common-lisp-compliant)
+                                                cx)
+                                   evs)
+                           errs state))
+                (t (mv evs (cons (list :no-leaf-witness (car ids)) errs) state))))))))
 
 (defun list-event (spec cx)
   (list (ftysym "DEFLIST") (fsym (spec-name spec cx))
@@ -531,7 +559,8 @@
 (defun opt-events (spec cx)
   ;; an option x? is nil or (v)
   (let* ((name (spec-name spec cx))
-         (elt (fs (fty-base (second spec) cx) (if (eq (car spec) :opt) "-P" "-LIST-P")))
+         (elt (if (eq (car spec) :opt) (fixtype-pred (second spec) cx)
+                (fs (fty-base (second spec) cx) "-LIST-P")))
          (pred (fs name "-P"))
          (x (fsym "X")))
     (cons (list 'defun pred (list x) (list 'declare (list 'xargs :guard t))
@@ -622,7 +651,9 @@
               (let* ((flexfs (rec-flex-fields fs 1 cx))
                      (flexfs (if (equal req t) flexfs
                                (with-reqfix flexfs fs req (strip-cdrs (cdr wit))))))
-                (mv (list (ftysym "DEFFLEXSUM") (fsym name) :xvar (xvar)
+                (mv (list* (ftysym "DEFFLEXSUM") (fsym name) :xvar (xvar)
+                          (append (pred-opt id cx)
+                           (list
                           (append (list (intern$ name "KEYWORD")
                                         :shape (list* 'and (list 'consp x) (list 'eq (list 'car x) :%rec)
                                                       (list 'true-listp (list 'cdr x))
@@ -631,7 +662,7 @@
                                         :fields flexfs
                                         :ctor-body (list* 'list :%rec (rec-ctor ilfs fs))
                                         :type-name (fsym name))
-                                  (and (not (equal req t)) (list :require req))))
+                                  (and (not (equal req t)) (list :require req))))))
                     (strip-cadrs-of fs) nil cx state)))))))))
 
 ; --- Classification ----------------------------------------------------
@@ -670,11 +701,12 @@
           (:rec (fty-rec id (cdr dt) pred grp cx state))
           (:prod (mv-let (p specs errs cx state) (fty-case-form (cadr dt) :bare pred grp cx state)
                    (mv (and p (list* (ftysym "DEFPROD") (fsym (fty-base id cx)) (second p)
-                                     :layout :list :xvar (xvar) (cddr p)))
+                                     :layout :list :xvar (xvar) (append (pred-opt id cx) (cddr p))))
                        specs errs cx state)))
           (otherwise
            (mv-let (ps specs errs cx state) (fty-cases (cdr dt) pred grp cx state)
-             (mv (list* (ftysym "DEFTAGSUM") (fsym (fty-base id cx)) :layout :list :xvar (xvar) ps)
+             (mv (list* (ftysym "DEFTAGSUM") (fsym (fty-base id cx)) :layout :list :xvar (xvar)
+                        (append (pred-opt id cx) ps))
                  specs errs cx state))))
         (mv-let (sums specs2 errs2 cx state) (fty-group-1 (cdr ids) grp cx state)
           (mv (if ev (cons ev sums) sums)
@@ -993,7 +1025,7 @@
   (if (endp ids) nil
     (let* ((tgt (second (second (typ-deftyp (car ids) cx)))) (b (fty-base tgt cx)))
       (cons (list (ftysym "DEFFIXTYPE") (fsym (fty-base (car ids) cx))
-                  :pred (fs b "-P") :fix (fs b "-FIX") :equiv (fs b "-EQUIV"))
+                  :pred (type-pred tgt cx) :fix (fs b "-FIX") :equiv (fs b "-EQUIV"))
             (alias-events (cdr ids) cx)))))
 
 (defun list-names (evs)
@@ -1002,14 +1034,43 @@
         ((eq (car (car evs)) (ftysym "DEFLIST")) (cons (ev-name (car evs)) (list-names (cdr evs))))
         (t (list-names (cdr evs)))))
 
+; An enumeration: a sum whose cases have no fields (inn: I32 | I64). Its FTY
+; recognizer is enabled after it, as the generated one was, so that guard
+; proofs still see its cases (UNOP_-P: (INN-P x) gives $SIZENN's guard).
+(defun no-field-cases (cs)
+  (or (endp cs) (and (endp (case-binds (car cs))) (no-field-cases (cdr cs)))))
+
+(defun enum-p (id cx)
+  (let ((dt (typ-deftyp id cx)))
+    (and (eq (typ-kind id cx) :sum) (no-field-cases (cdr dt)))))
+
+(defun enum-enables (ids cx)
+  (cond ((endp ids) nil)
+        ((enum-p (car ids) cx)
+         (cons (list 'in-theory (list 'enable (type-pred (car ids) cx))) (enum-enables (cdr ids) cx)))
+        (t (enum-enables (cdr ids) cx))))
+
+(defun unverified-leaves (ids cx state)
+  ;; the leaves whose generated recognizer (today's twin) has unverified guards
+  (cond ((endp ids) nil)
+        ((eq (acl2::getpropc (wit-sym (tbl-name :typ (car ids) cx) cx) 'acl2::symbol-class nil (w state))
+             :common-lisp-compliant)
+         (unverified-leaves (cdr ids) cx state))
+        (t (cons (car ids) (unverified-leaves (cdr ids) cx state)))))
+
 (defun fty-unit (ids cx state)
   (let* ((cx (note-kinds ids cx))
          (cx (cx-put :fn (concatenate 'string (fty-base (car ids) cx) "-FTY") cx))
          (cx (cx-put :aux nil (cx-put :n 0 (cx-put :tparams nil cx))))
          (leaves (ids-of-kinds ids '(:leaf) cx))
          (grp (ids-of-kinds ids '(:sum :prod :rec) cx)))
-    (mv-let (levs lerrs state) (leaves-events leaves cx state)
-      (let ((cx (cx-put :fty-defined (append leaves (cx-get :fty-defined cx)) cx)))
+    (mv-let (levs lerrs state) (leaves-events leaves
+                                              (cx-put :fty-wrapped (append (unverified-leaves leaves cx state)
+                                                                           (cx-get :fty-wrapped cx))
+                                                      cx)
+                                              state)
+      (let* ((cx (cx-put :fty-wrapped (append (unverified-leaves leaves cx state) (cx-get :fty-wrapped cx)) cx))
+             (cx (cx-put :fty-defined (append leaves (cx-get :fty-defined cx)) cx)))
         (mv-let (sums specs errs cx state) (fty-group-1 grp grp cx state)
           (mv-let (needed cx) (need-specs specs grp cx)
             (let* ((lists (group-lists specs grp cx))
@@ -1035,7 +1096,8 @@
                        (aliases (ids-of-kinds ids '(:alias) cx))
                        (cx (cx-put :fty-defined (append aliases (cx-get :fty-defined cx)) cx))
                        (cx (cx-put :fty-real (append aliases (cx-get :fty-real cx)) cx)))
-                  (mv (append levs (reverse (cx-get :aux cx)) needed gevs (alias-events aliases cx))
+                  (mv (append levs (reverse (cx-get :aux cx)) needed gevs (enum-enables grp cx)
+                              (alias-events aliases cx))
                       (append lerrs errs gerrs)
                       cx state))))))))))
 
@@ -1054,16 +1116,12 @@
         ((is (car forms) "TYP") (cons (list (second (car forms))) (typ-units (cdr forms))))
         (t (typ-units (cdr forms)))))
 
-(defun take-units (units n)
-  ;; the units of the first N types (a group counts as its types)
-  (if (or (endp units) (zp n)) nil
-    (cons (car units) (take-units (cdr units) (- n (len (car units)))))))
-
+; (mv units errs cx state), units = ((ids . events) ...) in IL order.
 (defun fty-units (units cx state)
   (if (endp units) (mv nil nil cx state)
     (mv-let (evs errs cx state) (fty-unit (car units) cx state)
-      (mv-let (evs2 errs2 cx state) (fty-units (cdr units) cx state)
-        (mv (append evs evs2) (append errs errs2) cx state)))))
+      (mv-let (us errs2 cx state) (fty-units (cdr units) cx state)
+        (mv (cons (cons (car units) evs) us) (append errs errs2) cx state)))))
 
 ; --- Symbols -----------------------------------------------------------
 
@@ -1077,10 +1135,10 @@
         ((consp x) (fty-names (cdr x) fnames (fty-names (car x) fnames acc)))
         (t acc)))
 
-(defun fty-convert (x fnames fpkg gpkg)
-  (cond ((fsym-p x) (intern$ (cdr x) fpkg))
-        ((gsym-p x) (intern$ (cdr x) (if (member-equal (cdr x) fnames) gpkg fpkg)))
-        ((consp x) (cons (fty-convert (car x) fnames fpkg gpkg) (fty-convert (cdr x) fnames fpkg gpkg)))
+(defun fsyms-to-gsyms (x)
+  ;; one package for both: the FTY names become generated names
+  (cond ((fsym-p x) (gsym (cdr x)))
+        ((consp x) (cons (fsyms-to-gsyms (car x)) (fsyms-to-gsyms (cdr x))))
         (t x)))
 
 (defun has-prefix (p s)
@@ -1129,12 +1187,131 @@
   (union-eq *fty-std-imports*
             (union-eq *acl2-exports* *common-lisp-symbols-from-main-lisp-package*)))
 
-; --- Phase 1 (package IL2ACL2) and phase 2 (the FTY package) --------------
+; --- The types in the parts (T3 S3b) --------------------------------------
 ;
-; The target has the main run's fields (emit.lisp) and :fty-pkg (the FTY
-; package), :witness-pkg (today's package, loaded), :fragments, :vars and
-; :idiom-config (files), and optionally :fty-limit (the number of types in
-; IL order to cover, for measuring at smaller sizes).
+; Runs after the main translator's phase 1 (emit.lisp), which left the parts
+; in state global IL2ACL2-GEN. The target has the main run's fields and
+; :witness-pkg (today's package, loaded), :fragments, :vars and
+; :idiom-config (files). The FTY events of each unit (a syntax definition or
+; a recursive group) go into the part at the unit's IL position, in the
+; package of the generated code:
+;   - the generated recognizer of a sum, a product or a record (and its
+;     helpers NAME-P/ITERn) is dropped: its FTY type defines NAME-P, so the
+;     rules' type tests call the FTY recognizer;
+;   - the recognizer of a leaf or an alias stays, and its fixtype follows it;
+;   - a recursive group's other members (a leaf such as resulttype) stay, as
+;     their own events, before the group's FTY events;
+;   - the unit's events go after the last event that defines one of its
+;     recognizers, as one (:%FTY-UNIT . events) that the writer emits as it
+;     is, with guards verified (emit.lisp, wrap-try-logic).
+; Then package.lsp is written again: the package also leaves out the names
+; the types define or FTY may derive from a type name.
+
+(defun ev-defun-names (ev)
+  ;; the names (strings) of the defuns of a generated event
+  (cond ((and (consp ev) (eq (car ev) 'defun) (gsym-p (cadr ev))) (list (cdr (cadr ev))))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion))
+         (if (atom (cdr ev)) nil
+           (append (ev-defun-names (cadr ev)) (ev-defun-names (cons 'mutual-recursion (cddr ev))))))
+        (t nil)))
+
+(defun helper-of-any-p (name recs)
+  ;; NAME is R/... for some R in RECS (INSTR-P/ITER2)
+  (let ((i (search "/" name)))
+    (and i (member-equal (subseq name 0 i) recs) t)))
+
+(defun dropped-name-p (name recs)
+  (or (member-equal name recs) (helper-of-any-p name recs)))
+
+(defun kept-defuns (defs recs)
+  (cond ((endp defs) nil)
+        ((and (consp (car defs)) (eq (car (car defs)) 'defun)
+              (dropped-name-p (cdr (cadr (car defs))) recs))
+         (kept-defuns (cdr defs) recs))
+        (t (cons (car defs) (kept-defuns (cdr defs) recs)))))
+
+(defun dropped-of (names recs)
+  (cond ((endp names) nil)
+        ((dropped-name-p (car names) recs) (cons (car names) (dropped-of (cdr names) recs)))
+        (t (dropped-of (cdr names) recs))))
+
+(defun event-without (ev recs)
+  ;; EV without its dropped defuns: a list of 0 or 1 events
+  (let ((names (ev-defun-names ev)))
+    (cond ((null (dropped-of names recs)) (list ev))
+          ((eq (car ev) 'defun) nil)
+          (t (let ((kept (kept-defuns (cdr ev) recs)))
+               (cond ((endp kept) nil)
+                     ((endp (cdr kept)) (list (car kept)))
+                     (t (list (cons 'mutual-recursion kept)))))))))
+
+; Where each recognizer is defined: alist name -> (i . j), part i, event j.
+(defun pairlis-sites (names site acc)
+  (if (endp names) acc (pairlis-sites (cdr names) site (acons (car names) site acc))))
+
+(defun def-sites-evs (evs i j acc)
+  (if (endp evs) acc
+    (def-sites-evs (cdr evs) i (1+ j)
+      (let ((names (ev-defun-names (car evs))))
+        (pairlis-sites names (cons i j) acc)))))
+
+(defun def-sites (parts i acc)
+  (if (endp parts) acc
+    (def-sites (cdr parts) (1+ i) (def-sites-evs (cdr (car parts)) i 0 acc))))
+
+(defun site< (a b) (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cdr a) (cdr b)))))
+
+(defun last-site (names sites best)
+  (if (endp names) best
+    (let ((s (cdr (assoc-equal (car names) sites))))
+      (last-site (cdr names) sites (if (and s (or (null best) (site< best s))) s best)))))
+
+(defun unit-recs (ids cx)
+  (if (endp ids) nil (cons (tbl-name :typ (car ids) cx) (unit-recs (cdr ids) cx))))
+
+; (mv anchored errs): ((site . events) ...) for the units with events
+(defun anchor-units (units sites cx)
+  (if (endp units) (mv nil nil)
+    (mv-let (rest errs) (anchor-units (cdr units) sites cx)
+      (let* ((u (car units)) (site (last-site (unit-recs (car u) cx) sites nil)))
+        (cond ((endp (cdr u)) (mv rest errs))
+              ((null site) (mv rest (cons (list :no-generated-recognizer (car u)) errs)))
+              (t (mv (cons (cons site (cdr u)) rest) errs)))))))
+
+(defun unit-evs-at (site anchored)
+  (cond ((endp anchored) nil)
+        ((equal (car (car anchored)) site)
+         (cons (cons :%fty-unit (cdr (car anchored))) (unit-evs-at site (cdr anchored))))
+        (t (unit-evs-at site (cdr anchored)))))
+
+(defun splice-evs (evs i j recs anchored)
+  (if (endp evs) nil
+    (append (event-without (car evs) recs)
+            (unit-evs-at (cons i j) anchored)
+            (splice-evs (cdr evs) i (1+ j) recs anchored))))
+
+(defun splice-parts (parts i recs anchored)
+  (if (endp parts) nil
+    (cons (cons (car (car parts)) (splice-evs (cdr (car parts)) i 0 recs anchored))
+          (splice-parts (cdr parts) (1+ i) recs anchored))))
+
+(defun recs-of-kinds (kinds ks cx)
+  ;; the recognizer names of the types of kinds KS
+  (cond ((endp kinds) nil)
+        ((member-eq (cdr (car kinds)) ks)
+         (cons (tbl-name :typ (car (car kinds)) cx) (recs-of-kinds (cdr kinds) ks cx)))
+        (t (recs-of-kinds (cdr kinds) ks cx))))
+
+(defun all-unit-events (units)
+  (if (endp units) nil (append (cdr (car units)) (all-unit-events (cdr units)))))
+
+(defun helpers-only (names)
+  (cond ((endp names) nil)
+        ((search "/" (car names)) (cons (car names) (helpers-only (cdr names))))
+        (t (helpers-only (cdr names)))))
+
+(defun all-defun-names (evs)
+  (if (endp evs) nil (append (ev-defun-names (car evs)) (all-defun-names (cdr evs)))))
 
 (defun read-list-file (file state)
   ;; (mv erp list state); FILE nil: no list
@@ -1167,112 +1344,90 @@
          (acons (car ids) (alias-var (car ids) vars cx 8) (fty-alias-vars (cdr ids) vars cx)))
         (t (fty-alias-vars (cdr ids) vars cx))))
 
-(defun fty-phase1 (target state)
-  (mv-let (rt-files rt-book state) (rt-files-for (tgt :version target) state)
-    (declare (ignore rt-book))
-    (mv-let (erp rt-names state) (rt-defined-names rt-files nil state)
-      (if erp (mv erp state)
-        (mv-let (erp forms hints state) (read-il (tgt :il target) state)
-          (if erp (mv erp state)
-            (mv-let (erp cfg state) (read-il-file (tgt :config target) state)
-              (if erp (mv erp state)
-                (mv-let (erp frags state) (read-list-file (tgt :fragments target) state)
-                  (if erp (mv erp state)
-                    (mv-let (erp vars state) (read-list-file (tgt :vars target) state)
-                      (if erp (mv erp state)
-                        (mv-let (erp icfg state) (read-list-file (tgt :idiom-config target) state)
-                          (if erp (mv erp state)
-                            (let* ((prep (phase1-prep forms hints (car cfg) rt-names))
-                                   (cx (third prep))
-                                   (cx (acons :fty-import-names (symbol-name-lst (fty-imports)) cx))
-                                   (cx (acons :witness-pkg (tgt :witness-pkg target)
-                                              (acons :fty-fragments frags
-                                                     (acons :fty-vars (vars-alist vars nil)
-                                                            (acons :idiom-config icfg cx)))))
-                                   (cx (cx-put :fty-vars (fty-alias-vars (strip-cars (cx-get :typ-defs cx))
-                                                                     (cx-get :fty-vars cx) cx)
-                                               cx))
-                                   (units (typ-units (first prep)))
-                                   (units (if (natp (tgt :fty-limit target))
-                                              (take-units units (tgt :fty-limit target))
-                                            units)))
-                              (mv-let (evs errs cx state) (fty-units units cx state)
-                                (let ((errs (append errs (reverse (cx-get :errs cx)))))
-                                  (if errs (mv (msg "il2acl2 FTY types: ~x0" errs) state)
-                                    (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx)))
-                                                           (cx-get :rt-names cx)))
-                                           (kinds (reverse (cx-get :fty-kinds cx)))
-                                           (names (fty-names evs fnames (cons nil nil)))
-                                           (bases (fty-type-names evs))
-                                           (excl (excluded-imports (fty-imports) names bases))
-                                           (lost (intersection-eq excl *fty-kept-imports*)))
-                                      (if lost (mv (msg "il2acl2 FTY types take standard names: ~x0" lost) state)
-                                        (let ((state (f-put-global 'il2acl2-fty
-                                                                   (list :events evs :fnames fnames
-                                                                         :kinds kinds :target target)
-                                                                   state)))
-                                          (prog2$
-                                           (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events~%"
-                                               (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
-                                               (count-kind :rec kinds) (count-kind :alias kinds)
-                                               (count-kind :leaf kinds) (count-kind :params kinds) (len evs))
-                                           (if (natp (tgt :fty-limit target)) ; the whole's package is kept
-                                               (mv nil state)
-                                           (write-file
-                                            (concatenate 'string (tgt :outdir target) "package-fty.lsp")
-                                            (list "; GENERATED by translate/il2acl2 (il2acl2/fty.lisp) -- do not edit."
-                                                  (concatenate 'string "; " (tgt :fty-pkg target)
-                                                               ": the FTY types of the WASM " (tgt :version target)
-                                                               " syntax (style :idiom). It imports")
-                                                  "; ACL2's exports, the Common Lisp symbols and B*, DEFINE and other"
-                                                  "; standard names, minus every name the types define or bind."
-                                                  "(in-package \"ACL2\")")
-                                            (list (list 'defpkg (tgt :fty-pkg target)
-                                                        (list 'set-difference-eq
-                                                              (list 'union-eq (list 'quote *fty-std-imports*)
-                                                                    (list 'union-eq '*acl2-exports*
-                                                                          '*common-lisp-symbols-from-main-lisp-package*))
-                                                              (list 'quote (acl2::merge-sort-symbol< excl)))))
-                                            state))))))))))))))))))))))))
 
-(defun kinds-of (k kinds)
-  (cond ((endp kinds) nil)
-        ((eq (cdr (car kinds)) k) (cons (car (car kinds)) (kinds-of k (cdr kinds))))
-        (t (kinds-of k (cdr kinds)))))
+; The imports of the idiom output's package before it leaves names out:
+; ACL2's exports and the standard names (B*, DEFINE, ...).
+(defun idiom-imports () (union-eq *fty-std-imports* *acl2-exports*))
 
-; Runs with the FTY package current.
-(defun fty-phase2 (state)
-  (let* ((g (@ il2acl2-fty))
-         (target (cadr (member :target g)))
-         (kinds (cadr (member :kinds g)))
-         (evs (fty-convert (cadr (member :events g)) (cadr (member :fnames g))
-                           (tgt :fty-pkg target) (tgt :pkg target))))
-    (write-file (concatenate 'string (tgt :outdir target)
-                             (if (natp (tgt :fty-limit target))
-                                 (concatenate 'string "syntax-" (nat-str (tgt :fty-limit target)) ".lisp")
-                               "syntax.lisp"))
-                (append
-                 (list (concatenate 'string "; GENERATED by translate/il2acl2 (il2acl2/fty.lisp) from translate/" (tgt :il target))
-                       "; -- do not edit. FTY types for the syntax (plan/wasm3-translation-refactor T3 S2),"
-                       (concatenate 'string "; over the same data as the generated recognizers of " (tgt :pkg target)
-                                    ", which they call for leaves")
-                       "; and for the fields FTY cannot type (:require)."
-                       ";"
-                       (concatenate 'string "; Types in IL order (" (nat-str (len kinds)) "): "
-                                    (nat-str (count-kind :sum kinds)) " sums, "
-                                    (nat-str (count-kind :prod kinds)) " products, "
-                                    (nat-str (count-kind :rec kinds)) " records, "
-                                    (nat-str (count-kind :alias kinds)) " aliases, "
-                                    (nat-str (count-kind :leaf kinds)) " leaves (fixtypes around the generated"))
-                 (list (concatenate 'string "; recognizer), " (nat-str (count-kind :params kinds))
-                                    " parameterized (no FTY type; fields of these types are checked by :require):"))
-                 (comment-lines ";   " (list (join-words (kinds-of :params kinds))))
-                 (list ";" "; Leaves:")
-                 (comment-lines ";   " (list (join-words (kinds-of :leaf kinds))))
-                 (list ""
-                       (concatenate 'string "(in-package \"" (tgt :fty-pkg target) "\")")
-                       ""
-                       (concatenate 'string "(include-book \"" (tgt :book target) "\")")
-                       "(include-book \"centaur/fty/top\" :dir :system)"
-                       ""))
-                evs state)))
+(defun write-idiom-package (target clash rt-names state)
+  (write-file
+   (concatenate 'string (tgt :outdir target) "package.lsp")
+   (list "; GENERATED by translate/il2acl2 -- do not edit."
+         (concatenate 'string "; " (tgt :pkg target) ": the package of the generated WASM "
+                      (tgt :version target) " semantics, style :idiom, with its FTY types.")
+         "; It imports *acl2-exports* and B*, DEFINE and other standard names, minus"
+         "; every name the generated code or the types define or bind, or FTY may"
+         "; derive from a type name, plus the names rt/ defines (package WRT)."
+         "(in-package \"ACL2\")")
+   (list (list 'defpkg (tgt :pkg target)
+               (list 'append
+                     (list 'set-difference-eq
+                           (list 'union-eq (list 'quote *fty-std-imports*) '*acl2-exports*)
+                           (list 'quote (acl2::merge-sort-symbol< clash)))
+                     (list 'quote (acl2::merge-sort-symbol< (remove-duplicates-eq (wrt-symbols rt-names)))))))
+   state))
+
+(defun fty-idiom-2 (target frags vars icfg state)
+  (let* ((g (@ il2acl2-gen))
+         (parts (cadr (member :parts g)))
+         (builtins (cadr (member :builtins g)))
+         (prep (cadr (member :prep g)))
+         (rt-names (cadr (member :rt-names g)))
+         (main-clash (clashing-exports (idiom-imports)
+                                       (collect-gsyms (part-events parts) (strip-cars builtins))))
+         (imports (set-difference-eq (idiom-imports) main-clash))
+         (cx (third prep))
+         (cx (acons :fty-import-names (symbol-name-lst imports) cx))
+         (cx (acons :witness-pkg (tgt :witness-pkg target)
+                    (acons :fty-fragments frags
+                           (acons :fty-vars (vars-alist vars nil)
+                                  (acons :idiom-config icfg cx)))))
+         (cx (cx-put :fty-vars (fty-alias-vars (strip-cars (cx-get :typ-defs cx))
+                                               (cx-get :fty-vars cx) cx)
+                     cx)))
+    (mv-let (units errs cx state) (fty-units (typ-units (first prep)) cx state)
+      (let ((errs (append errs (reverse (cx-get :errs cx)))))
+        (if errs (mv (msg "il2acl2 FTY types: ~x0" errs) state)
+          (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx))) (cx-get :rt-names cx)))
+                 (kinds (reverse (cx-get :fty-kinds cx)))
+                 (allevs (all-unit-events units))
+                 (names (fty-names allevs fnames (cons nil nil)))
+                 (bases (fty-type-names allevs))
+                 (excl (excluded-imports imports names bases))
+                 (lost (intersection-eq excl *fty-kept-imports*))
+                 (recs (recs-of-kinds kinds '(:sum :prod :rec) cx))
+                 (units (fsyms-to-gsyms units))
+                 (old-names (all-defun-names (part-events parts)))
+                 (dropped (dropped-of old-names recs)))
+            (mv-let (anchored aerrs) (anchor-units units (def-sites parts 0 nil) cx)
+              (let* ((new-parts (splice-parts parts 0 recs anchored))
+                     (new-events (part-events new-parts))
+                     (left (intersection-equal (helpers-only dropped) (collect-gsyms new-events nil)))
+                     (twice (intersection-equal (car names) (all-defun-names new-events)))
+                     (clash (union-eq excl (clashing-exports (idiom-imports)
+                                                             (collect-gsyms new-events (strip-cars builtins))))))
+                (cond (lost (mv (msg "il2acl2 FTY types take standard names: ~x0" lost) state))
+                      (aerrs (mv (msg "il2acl2 FTY types without a place: ~x0" aerrs) state))
+                      (left (mv (msg "il2acl2 FTY: dropped helpers still called: ~x0" left) state))
+                      (twice (mv (msg "il2acl2 FTY: names both the types and the generated code define: ~x0" twice) state))
+                      (t
+                       (let ((state (f-put-global 'il2acl2-gen
+                                                  (list* :parts new-parts :events new-events
+                                                         :fty-kinds kinds g)
+                                                  state)))
+                         (prog2$
+                          (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events in ~x8 units; ~x9 generated recognizers and helpers replaced~%"
+                              (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
+                              (count-kind :rec kinds) (count-kind :alias kinds)
+                              (count-kind :leaf kinds) (count-kind :params kinds) (len allevs)
+                              (len anchored) (len dropped))
+                          (write-idiom-package target clash rt-names state)))))))))))))
+
+(defun fty-idiom (target state)
+  (mv-let (erp frags state) (read-list-file (tgt :fragments target) state)
+    (if erp (mv erp state)
+      (mv-let (erp vars state) (read-list-file (tgt :vars target) state)
+        (if erp (mv erp state)
+          (mv-let (erp icfg state) (read-list-file (tgt :idiom-config target) state)
+            (if erp (mv erp state)
+              (fty-idiom-2 target frags vars icfg state))))))))

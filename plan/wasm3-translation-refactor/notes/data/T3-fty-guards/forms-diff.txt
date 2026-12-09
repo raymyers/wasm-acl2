@@ -1,0 +1,6 @@
+forms old 4050 new 4524 only old 314 only new 788
+only-old heads Counter({'(%TRY-LOGIC-T': 157, '(%TRY-GUARDS-T': 157})
+only-new heads Counter({'(DEFTHM': 235, '(SET-VERIFY-GUARDS-EAGERNESS': 150, '(DEFUN': 112, '(FTY::DEFTAGSUM': 81, '(FTY::DEFFIXTYPE': 72, '(IN-THEORY': 57, '(FTY::DEFLIST': 54, '(FTY::DEFFLEXSUM': 17, '(FTY::DEFPROD': 5, '(FTY::DEFTYPES': 2, '(include-book': 1, '(%TRY-LOGIC-T': 1, '(%TRY-GUARDS-T': 1})
+NEW 1_2-syntax_types.lisp (%TRY-LOGIC-T 20 (DEFUN RESULTTYPE-P (%X) (DECLARE (IGNORABLE %X)) (LIST-P %X)))
+NEW 1_2-syntax_types.lisp (%TRY-GUARDS-T 20 RESULTTYPE-P)
+old logic events 157 ['EXTERNIDX-P', 'FREE-P/ITER0', 'FREE-P/ITER1', 'FREE-P/ITER2', 'FREE-P/ITER3', 'FREE-P/ITER4', 'FREE-P/ITER5', 'FREE-P/ITER6']

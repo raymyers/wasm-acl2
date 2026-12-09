@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3b next** (written 2026-12-08, at `8edba9a` plus the S3 commit). Per-session
+> **Status: in progress, T3 S3c next** (written 2026-12-08, at `0b16b63` plus the S3b commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -43,42 +43,57 @@
     the 3.0 tests).
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
-- **Next action: T3 S3b, the FTY recognizers as guards** in the idiom
-  output's rules, where they verify (the rest of the S3 item). S3 itself,
-  rule heads as `case-match` patterns, is done ([T3-case-match](notes/T3-case-match.md)):
-  - `il2acl2/idiom.lisp`, a pass on the compiled events (style `:idiom`
-    only): each function whose body is one chain of tests and bindings gets
-    its shape tests on its formals as `case-match` patterns; other tests and
-    bindings are deferred after the match, in order. Repeated variables,
-    `!v` across formals, formals renamed to the spec's names (`C^U`).
-  - 749 of 2,141 functions; non-blank lines 115,751 → 93,749, execution
-    instructions 27,356 → 12,450. `Step_pure/select-true`, `binop-val`,
-    `br_table-lt`, `Step/local.set`, `Instr_ok/local.set` come out as in
-    `translate/idiom/sample.lisp`.
-  - Check (`notes/data/T3-case-match/body-equal.lsp`, by hand): 809 of 810
-    rewritten logic-mode bodies proved equal to today's as terms, callees
-    uninterpreted; `DEFTYPE_OK/R0` unfinished (627 s, in subsumption); 19
-    program-mode ones left to the test suite (S5).
-  - Defun-modes unchanged; `VEXTBINOP__-P` loses verified guards (the
-    generated attempt has no `len` lemma). No hypotheses added.
-  - Left alone: SpecTec functions with several clauses, recognizers with
-    `OR`, shapes of computed values (no `b*` + `case-match` inside bodies
-    yet), temporaries with no spec name (91 pattern lines).
-  - The idiom output certifies in 8 min 13 s from scratch (`-j 4`).
+- **Next action: T3 S3c, `xargs :guard`s on the rules** of the idiom output,
+  where they verify: each rule's formals typed from its relation's
+  signature in the IL (`(instr-list-p %a0)`, `(context-p c^u)`), with the
+  FTY recognizers of S3b. Not started. Points for it:
+  - The rules already call the FTY recognizers (S3b); the guards are
+    the rest of the T2 decision ("`case-match` heads … with the FTY
+    recognizers as guards").
+  - FTY's recognizers are disabled except enumerations'; guard proofs over
+    `INSTR-P` need its inversion lemmas, not the enabled definition
+    (step.md, Equality theorems).
+  - Failed guard attempts now cost real time: `4_3` certifies in 294.5 s
+    against 39.6 s at S3, mostly `Step_read` attempts that overrun the
+    20 s limit (T3-fty-guards finding 4). Watch that number.
+  - Gates as for S3b: `make check`, `check-3.0` with today's 3.0 output
+    unchanged; certify the idiom output with `cert.pl
+    gen/wasm-3.0-idiom/wasm3` (about 12 min from scratch) and compare its
+    modes with `data/T3-fty-guards/modes-idiom.lsp`.
+- **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
+  - Each unit's FTY events are at its IL position in the parts, package
+    `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
+    replacing 174 generated functions (157 events). Leaves and aliases keep
+    the generated recognizer, followed by its fixtype. `W3SF`,
+    `package-fty.lsp` and `syntax.lisp` are gone. `make gen SPEC=3.0
+    STYLE=idiom` is one ACL2 run (`il2acl2/run-idiom.lsp`, `fty-idiom`),
+    about 11 s, deterministic.
+  - The rules are textually unchanged, but call the FTY recognizers. Every
+    form of S3's output other than the replaced recognizers is still there
+    (`data/T3-fty-guards/forms-diff.txt`), so S3's body check still holds.
+  - The 97 FTY-defined recognizers agree with `W3T` on 6,873 values.
+  - 31 leaves whose generated recognizer has unverified guards (`U32-P`)
+    get a guard-T wrapper `NAME-P/FTY` for their fixtype. Enumerations'
+    FTY recognizers are enabled (else 6 parameterized recognizers lose
+    their guards). Types named `bit char null state code` get `^R` in their
+    FTY names, `:pred` keeps the generated recognizer name.
+  - Modes of the idiom output: `:guards` 606 → 786, program mode unchanged
+    (132). Of the shared functions, 115 gain verified guards and 2 lose
+    them (`$HALFOP`, `$ZEROOP`, step limit). No hypotheses added.
+  - The idiom output certifies in 12 min 14 s from scratch (8 min 13 s at
+    S3); see the S3c points above.
 - **FTY types** (S2, [T3-fty-types](notes/T3-fty-types.md)):
   - `make gen SPEC=3.0 STYLE=idiom` also writes FTY types for all 191
-    syntax types: `gen/wasm-3.0-idiom/syntax.lisp`, package `W3SF`, after
-    the idiom book `wasm3`. The generator is `il2acl2/fty.lisp`, moved from
-    the prototype.
-  - The book certifies in 110.0 s. Each FTY recognizer agrees with `W3T` on
+    syntax types (at S2 in `syntax.lisp`, package `W3SF`; since S3b in the
+    parts). The generator is `il2acl2/fty.lisp`, moved from the prototype.
+  - At S2 the book certified in 110.0 s. Each FTY recognizer agrees with `W3T` on
     6,873 sample values over all 160 types that have one.
-  - The rules still call the generated `W3S` recognizers. S3b makes them
-    use the FTY types. Then the types must come before the rules, which is
-    why witnesses come from today's `W3T` output (`make fty` certifies and
-    loads it), not from the idiom output.
+  - Since S3b the types are in the parts, not in `syntax.lisp` (above).
+    Witnesses still come from today's `W3T` output, which `make gen
+    STYLE=idiom` certifies and loads.
   - Names:
-    - a type named like an imported symbol gets `^R` (`STATE^R`, `NULL^R`,
-      15 types);
+    - a type named like an imported symbol gets `^R` (`STATE^R`, `NULL^R`;
+      15 types in `W3SF`, 5 in `W3S` since S3b);
     - fields are named by the spec's variables (`il/wasm-3.0.vars.lsp`):
       `BR_TABLE l* l`, `CALL x`;
     - every FTY event has `:xvar SELF`, since FTY reserves `X`;
@@ -87,35 +102,10 @@
     `wasm-3.0.lsp`, whose entries today's header lists). The fragments and
     variables come from the flake's IL build (`il/wasm-<v>.{fragments,vars}.lsp`,
     checked by `make check-il`).
-  - Hazard: cert.pl does not see changes to `package-fty.lsp`; after a change
-    to the FTY package, remove the idiom output's certificates.
+  - Hazard (still true of `package.lsp`, which S3b rewrites): cert.pl does
+    not see changes to a package file the portcullis loads; after a change
+    to the idiom output's imports, remove its certificates.
   - No hypotheses were added; no equality theorems (user decision).
-  - To start S3b:
-    - Run `make gen SPEC=3.0` (or `check-3.0`) first: `make gen SPEC=3.0
-      STYLE=idiom` needs today's output for the witnesses.
-    - The main design point is the order. `syntax.lisp` includes the whole
-      idiom book. Its 89 calls to generated functions (leaf recognizers,
-      and the helpers and `$` functions in `:require`s) are defined in six
-      parts: `0_1-aux_vars`, `1_1`–`1_3` (syntax), `3_0-numerics_relaxed`
-      (`relaxed2`, `relaxed4`) and `5_1-binary_values` (`castop`, `code`,
-      `memidxop`, `nopt`, `startopt`). Rules sit between those parts. So
-      for rules to use the types, the FTY events must go into the parts at
-      their IL position (or the types split by part), not stay one book
-      after `wasm3`.
-    - Package: the rules are in `W3S` and the types in `W3SF`. Either `W3S`
-      imports the FTY names, or the generated recognizers go and the types
-      take their names.
-    - "Guards" here: the rules' type tests (`VAL-P`, `NUM_-P`, …) call the
-      FTY recognizers, and `xargs :guard`s where they verify (T2 decision:
-      "`case-match` heads over the same data with the FTY recognizers as
-      guards"). The pass of S3 runs after compilation, so the recognizer
-      calls can be renamed there or in the compiler.
-    - Target style: `translate/idiom/sample.lisp` (the `case-match` rules)
-      and [T2-fty-rules](notes/T2-fty-rules.md).
-    - Gates: `make check`, `check-3.0`, with today's 3.0 output unchanged.
-      The idiom output is not in a gate: certify it with `cert.pl
-      gen/wasm-3.0-idiom/syntax` (about 8 min from scratch), and rerun the
-      body check of S3 if the pass changes.
 - **T1 is done**: the type forms are mapped
   ([T1-fty-forms](notes/T1-fty-forms.md)), each FTY recognizer is proved
   equal to the generated one ([T1-fty-equality](notes/T1-fty-equality.md)),
@@ -277,10 +267,18 @@
     program-mode ones counted; defun-modes unchanged, one guard lost
     (`VEXTBINOP__-P`); idiom output certifies in 8 min 13 s; gates pass,
     today's output unchanged.
-  - [ ] S3b. The FTY recognizers as guards where they verify (split from
-    S3): the FTY types before the rules (in the parts at their IL position,
-    or split by part), and the package question (`W3S` imports the FTY
-    names, or the types take the generated recognizers' names).
+  - [x] S3b. The FTY recognizers as the rules' type tests (split from S3):
+    the FTY types before the rules, and the package question.
+    Done 2026-12-08 ([T3-fty-guards](notes/T3-fty-guards.md)): the types in
+    the parts at their IL position, package `W3S`, taking the generated
+    recognizers' names (97 types; 174 generated functions replaced); the
+    rules unchanged as text call them; the 97 agree with `W3T` on 6,873
+    values; modes `:guards` 606 → 786 (115 gained, 2 lost, program mode
+    unchanged); certifies in 12 min 14 s (8 min 13 s at S3: real guard
+    attempts in `4_3`, 294.5 s); gates pass, today's output unchanged.
+  - [ ] S3c. `xargs :guard`s on the rules where they verify (split from
+    S3b): formals typed from the relations' signatures, with the FTY
+    recognizers.
   - [ ] S4. FTY accessors for rules on one typed value's fields (typing
     rules on an instruction, functions on records).
   - [ ] S5. Certify the new output and run the official test suite on it

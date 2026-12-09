@@ -1,0 +1,26 @@
+# Non-blank lines per part: S3 (0b16b63) and S3b. S3 also had syntax.lisp (W3SF), 4365 lines, now gone.
+0_1-aux_vars 14 55
+0_2-aux_num 58 58
+0_3-aux_seq 394 394
+1_1-syntax_values 883 1313
+1_2-syntax_types 3586 3129
+1_3-syntax_instructions 6958 7067
+1_4-syntax_modules 767 779
+2_0-validation_contexts 440 423
+2_1-validation_types 2481 2475
+2_2-validation_subtyping 298 298
+2_3-validation_instructions 8600 8600
+2_4-validation_modules 1611 1573
+3_0-numerics_relaxed 61 93
+3_1-numerics_scalar 1543 1543
+3_2-numerics_vector 6314 6314
+4_0-execution_configurations 1503 1379
+4_1-execution_values 705 705
+4_2-execution_types 61 61
+4_3-execution_instructions 12450 12450
+4_4-execution_modules 3207 3207
+5_1-binary_values 794 883
+5_2-binary_types 1316 1316
+5_3-binary_instructions 34976 34976
+5_4-binary_modules 4729 4729
+all 93749 93820
