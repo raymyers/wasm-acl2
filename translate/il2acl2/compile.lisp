@@ -318,6 +318,65 @@
 
 (defconst *hole* (cons :%w1t-sym "%HOLE"))
 
+; --- Record types of expressions (style :idiom, T3 S4) --------------------
+;
+; The IL's expressions carry no types. A field read (dot e F) gets its record
+; type from: a variable's binder (exp "C" (var "context")) in the current rule
+; or clause (cx :var-types), a def's result type (cx :def-results), or the
+; type of the field e reads. With the style :idiom such a read compiles to
+; (:%REC-ACCESS id kw e); il2acl2/fty.lisp (fty-idiom) turns it into the
+; FTY accessor (CONTEXT->LOCALS e), or back into (%GET-FIELD e kw) when the
+; record has no FTY type.
+
+(defun typ-var-id (ty)
+  ;; "T" for (var "T") without arguments, else nil
+  (and (consp ty) (equal (sym-name (car ty)) "VAR") (true-listp ty) (= (len ty) 2)
+       (stringp (second ty)) (second ty)))
+
+(defun var-types-of (ps)
+  ;; binders (exp "x" (var "T")) -> alist "x" . "T"
+  (cond ((atom ps) nil)
+        ((and (consp (car ps)) (equal (sym-name (car (car ps))) "EXP")
+              (consp (cdr (car ps))) (stringp (second (car ps))) (consp (cddr (car ps)))
+              (typ-var-id (third (car ps))))
+         (acons (second (car ps)) (typ-var-id (third (car ps))) (var-types-of (cdr ps))))
+        (t (var-types-of (cdr ps)))))
+
+(defun struct-fields-of (id cx n)
+  ;; the (field ATOM ty) list of record type ID (following aliases), or nil
+  (let* ((x (cdr (assoc-equal id (cx-get :typ-defs cx))))
+         (insts (and (consp x) (cddr x)))
+         (dt (and (consp insts) (null (cdr insts)) (consp (car insts))
+                  (equal (sym-name (car (car insts))) "INST")
+                  (car (last (car insts))))))
+    (cond ((zp n) nil)
+          ((and (consp dt) (equal (sym-name (car dt)) "STRUCT")) (cdr dt))
+          ((and (consp dt) (equal (sym-name (car dt)) "ALIAS") (typ-var-id (second dt)))
+           (struct-fields-of (typ-var-id (second dt)) cx (1- n)))
+          (t nil))))
+
+(defun field-type-id (fs atom)
+  (cond ((atom fs) nil)
+        ((and (consp (car fs)) (equal (second (car fs)) atom)) (typ-var-id (third (car fs))))
+        (t (field-type-id (cdr fs) atom))))
+
+(defun exp-type-id (e cx n)
+  ;; the type id of IL expression E when known, else nil
+  (cond ((zp n) nil)
+        ((and (consp e) (equal (sym-name (car e)) "VAR") (consp (cdr e)) (stringp (second e)))
+         (cdr (assoc-equal (second e) (cx-get :var-types cx))))
+        ((and (consp e) (equal (sym-name (car e)) "CALL") (consp (cdr e)) (stringp (second e)))
+         (cdr (assoc-equal (second e) (cx-get :def-results cx))))
+        ((and (consp e) (equal (sym-name (car e)) "DOT") (consp (cdr e)) (consp (cddr e)))
+         (let ((r (exp-type-id (second e) cx (1- n))))
+           (and r (field-type-id (struct-fields-of r cx 4) (third e)))))
+        (t nil)))
+
+(defun exp-record-id (e cx)
+  ;; the record type of E, when known: an id whose definition is a struct
+  (let ((id (exp-type-id e cx 8)))
+    (and id (struct-fields-of id cx 4) id)))
+
 (mutual-recursion
 
  (defun cexp (e env cx)
@@ -363,7 +422,11 @@
        (mv (list* 'list :%rec fs) cx)))
     ((nodep e "DOT" 2)
      (mv-let (a cx) (cexp (second e) env cx)
-       (mv (list (gsym "%GET-FIELD") a (tag-kw (third e))) cx)))
+       (let ((r (and (eq (cx-get :style cx) :idiom) (exp-record-id (second e) cx))))
+         (mv (if r
+                 (list :%rec-access r a (tag-kw (third e)))
+               (list (gsym "%GET-FIELD") a (tag-kw (third e))))
+             cx))))
     ((nodep e "COMP" 2)
      (mv-let (a cx) (cexp (second e) env cx)
        (mv-let (b cx) (cexp (third e) env cx)
@@ -2107,7 +2170,8 @@
 (defun cclause (cl formals cx)
   ;; (mv term cx): (list result) if the clause applies, nil otherwise
   (mv-let (as e prs) (clause-parts cl)
-    (mv-let (s1 env cx) (cpat-args (exp-args as) formals nil cx)
+    (mv-let (s1 env cx) (cpat-args (exp-args as) formals nil
+                                   (cx-put :var-types (var-types-of (take-while-params (cdr cl))) cx))
       (mv-let (s2 env cx) (cprems prs env cx)
         (mv-let (r cx) (cexp e env cx)
           (build-steps-cx (if (cx-get :sink-binds cx)
@@ -2216,7 +2280,8 @@
                       ((and (eq mode :split) sa (cx-get :split-shape cx)) (append (butlast comps 1) (list sa)))
                       ((eq mode :split) (butlast comps 1))   ; no c(a, b): output is the last component
                       (t comps)))
-           (cx (cx-put :redex (and (member-equal (cons rel (second r)) (cx-get :split-rules cx)) t) cx)))
+           (cx (cx-put :redex (and (member-equal (cons rel (second r)) (cx-get :split-rules cx)) t) cx))
+           (cx (cx-put :var-types (var-types-of (take-while-params (cddr r))) cx)))
       (mv-let (s1 env dfr cx) (cpat-args-defer ins formals nil cx)
         (let ((cx (cx-put :redex nil cx))
               (env (if (given-mode-p mode)

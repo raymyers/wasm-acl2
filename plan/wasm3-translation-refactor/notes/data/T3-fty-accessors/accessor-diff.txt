@@ -1,0 +1,2 @@
+# accessor-diff.py: S3b output (regenerated at 975f86d) against S4's, accessors mapped back to %GET-FIELD
+accessors 67 forms with an accessor 358 only in S3b 0 only in S4 (after mapping) 17 {'(ENCAPSULATE': 17}

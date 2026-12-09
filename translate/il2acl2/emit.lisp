@@ -210,6 +210,19 @@
         ((is (car forms) "TYP") (cons (cons (second (car forms)) (car forms)) (typ-defs (cdr forms))))
         (t (typ-defs (cdr forms)))))
 
+(defun def-results (forms)
+  ;; alist def id -> its result type id, when that is a type without
+  ;; arguments (style :idiom: record reads, compile.lisp exp-record-id)
+  (cond ((endp forms) nil)
+        ((is (car forms) "REC") (append (def-results (cdr (car forms))) (def-results (cdr forms))))
+        ((is (car forms) "DEF")
+         (mv-let (ps more) (def-parts (car forms))
+           (declare (ignore ps))
+           (if (and (consp more) (typ-var-id (car more)))
+               (acons (second (car forms)) (typ-var-id (car more)) (def-results (cdr forms)))
+             (def-results (cdr forms)))))
+        (t (def-results (cdr forms)))))
+
 (defun rel-defs (forms)
   ;; alist relation id -> its REL form (output variants on demand, wasm3 M5)
   (cond ((endp forms) nil)
@@ -709,6 +722,7 @@
                 (cons :keep-variants (keep-variant-pairs (config-entries config :keep-variant)))
                 (cons :given-entries (given-entry-alist (config-entries config :given-entry)))
                 (cons :typ-defs (typ-defs forms))
+                (cons :def-results (def-results forms))
                 (cons :rel-defs (rel-defs forms))
                 (cons :gram-defs (gram-defs forms))
                 (cons :opt-defs (opt-result-defs forms))))))

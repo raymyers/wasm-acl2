@@ -1050,6 +1050,72 @@
          (cons (list 'in-theory (list 'enable (type-pred (car ids) cx))) (enum-enables (cdr ids) cx)))
         (t (enum-enables (cdr ids) cx))))
 
+; Record reads (T3 S4): for each field of a record, a theorem that its FTY
+; accessor is the literal translation's read when the value has the type,
+;   (implies (context-p x) (equal (context->locals x) (%get-field x :locals))),
+; with two local lemmas about LEN that the record's shape test needs.
+(defun rec-bridge-thms (ilfs name pred x)
+  (if (endp ilfs) nil
+    (let* ((f (rec-field-name (second (car ilfs))))
+           (acc (fs name "->" f)))
+      (cons (list 'defthm (fs name "->" f "-IS-GET-FIELD")
+                  (list 'implies (list pred x)
+                        (list 'equal (list acc x)
+                              (list (gsym "%GET-FIELD") x (tag-kw (second (car ilfs))))))
+                  :hints (list (list "Goal" :in-theory (list 'enable pred (fs name "->" f "$INLINE")
+                                                             (gsym "%GET-FIELD"))))
+                  :rule-classes nil)
+            (rec-bridge-thms (cdr ilfs) name pred x)))))
+
+(defun rec-bridge-events (ids cx)
+  (cond ((endp ids) nil)
+        ((eq (typ-kind (car ids) cx) :rec)
+         (let* ((x (fsym "X")) (c (fsym "C")) (d (fsym "D")) (len 'acl2::len))
+           (cons (list* 'encapsulate nil
+                        (list 'local (list 'defthm (fsym "%REC-LEN-PLUS")
+                                           (list 'implies (list 'and (list 'syntaxp (list 'quotep c))
+                                                                (list 'syntaxp (list 'quotep d))
+                                                                (list 'acl2-numberp c) (list 'acl2-numberp d))
+                                                 (list 'equal (list 'equal (list '+ c (list len x)) d)
+                                                       (list 'equal (list len x) (list '- d c))))))
+                        (list 'local (list 'defthm (fsym "%REC-LEN-1")
+                                           (list 'equal (list 'equal (list len x) 1)
+                                                 (list 'and (list 'consp x) (list 'atom (list 'cdr x))))))
+                        (rec-bridge-thms (cdr (typ-deftyp (car ids) cx)) (fty-base (car ids) cx)
+                                         (type-pred (car ids) cx) x))
+                 (rec-bridge-events (cdr ids) cx))))
+        (t (rec-bridge-events (cdr ids) cx))))
+
+; A record read the compiler marked, (:%REC-ACCESS id e kw) (compile.lisp,
+; exp-record-id), becomes the FTY accessor when the record has an FTY type
+; (cx :fty-kinds), else the literal read again.
+(defun rec-field-atom (fs kw)
+  (cond ((endp fs) nil)
+        ((equal (tag-kw (second (car fs))) kw) (second (car fs)))
+        (t (rec-field-atom (cdr fs) kw))))
+
+(defun resolve-rec-access (x kinds cx)
+  (cond ((atom x) x)
+        ((gsym-p x) x)
+        ((and (eq (car x) :%rec-access) (true-listp x) (= (len x) 4))
+         (let* ((id (second x)) (a (resolve-rec-access (third x) kinds cx)) (kw (fourth x))
+                (atom (rec-field-atom (cdr (typ-deftyp id cx)) kw)))
+           (if (and atom (eq (cdr (assoc-equal id kinds)) :rec))
+               (list (gsym (concatenate 'string (fty-base id cx) "->" (rec-field-name atom))) a)
+             (list (gsym "%GET-FIELD") a kw))))
+        (t (cons (resolve-rec-access (car x) kinds cx) (resolve-rec-access (cdr x) kinds cx)))))
+
+(defun count-get-field (x)
+  (cond ((atom x) 0)
+        ((and (gsym-p (car x)) (equal (cdr (car x)) "%GET-FIELD")) (+ 1 (count-get-field (cdr x))))
+        ((gsym-p x) 0)
+        (t (+ (count-get-field (car x)) (count-get-field (cdr x))))))
+
+(defun count-rec-access (x)
+  (cond ((atom x) 0)
+        ((eq (car x) :%rec-access) (+ 1 (count-rec-access (cddr x))))
+        (t (+ (count-rec-access (car x)) (count-rec-access (cdr x))))))
+
 (defun unverified-leaves (ids cx state)
   ;; the leaves whose generated recognizer (today's twin) has unverified guards
   (cond ((endp ids) nil)
@@ -1097,6 +1163,7 @@
                        (cx (cx-put :fty-defined (append aliases (cx-get :fty-defined cx)) cx))
                        (cx (cx-put :fty-real (append aliases (cx-get :fty-real cx)) cx)))
                   (mv (append levs (reverse (cx-get :aux cx)) needed gevs (enum-enables grp cx)
+                              (rec-bridge-events grp cx)
                               (alias-events aliases cx))
                       (append lerrs errs gerrs)
                       cx state))))))))))
@@ -1397,6 +1464,9 @@
                  (lost (intersection-eq excl *fty-kept-imports*))
                  (recs (recs-of-kinds kinds '(:sum :prod :rec) cx))
                  (units (fsyms-to-gsyms units))
+                 (n-access (count-rec-access parts))
+                 (parts (resolve-rec-access parts kinds cx))
+                 (n-left (count-get-field parts))
                  (old-names (all-defun-names (part-events parts)))
                  (dropped (dropped-of old-names recs)))
             (mv-let (anchored aerrs) (anchor-units units (def-sites parts 0 nil) cx)
@@ -1416,11 +1486,13 @@
                                                          :fty-kinds kinds g)
                                                   state)))
                          (prog2$
+                          (progn$
+                          (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
                           (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events in ~x8 units; ~x9 generated recognizers and helpers replaced~%"
                               (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
                               (count-kind :rec kinds) (count-kind :alias kinds)
                               (count-kind :leaf kinds) (count-kind :params kinds) (len allevs)
-                              (len anchored) (len dropped))
+                              (len anchored) (len dropped)))
                           (write-idiom-package target clash rt-names state)))))))))))))
 
 (defun fty-idiom (target state)

@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3c next** (written 2026-12-08, at `0b16b63` plus the S3b commit). Per-session
+> **Status: in progress, T3 S3c next** (written 2026-12-08, at `975f86d` plus the S4 commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -43,6 +43,28 @@
     the 3.0 tests).
   - An MCP server started before the switch runs 8.7 until Claude Code
     restarts.
+- **S4 is done before S3c** (user decision 2026-12-08: "Go ahead and do
+  S4"; [T3-fty-accessors](notes/T3-fty-accessors.md)):
+  - Record reads whose record type is known (from a binder `C : context`,
+    a def's result type, or the enclosing field's type) use the FTY
+    accessor: 753 reads, 67 accessors (`CONTEXT->LOCALS`,
+    `FRAME->MODULE`); 87 stay `%GET-FIELD` (inside updates, or type
+    unknown). Today's output never sees it (the compiler marks the read
+    only with `:style :idiom`; `fty-idiom` resolves the mark).
+  - Each of the 67 accessors has a proved bridge, `(implies (context-p x)
+    (equal (context->locals x) (%get-field x :locals)))` (`:rule-classes
+    nil`). With accessors mapped back, the output equals S3b's form for
+    form. So the semantics differ only off-type, where the accessor reads
+    the default record.
+  - 3.0 tests against the idiom output: builtins 26/26, subtyping 46/46,
+    typing 24/24, as today's.
+  - 26 functions lose verified guards (the accessor's guard is its
+    record's recognizer): one more reason for S3c. Program mode unchanged.
+    Certifies in 13 min 16 s.
+  - **Open question for the user**: S4 also named "typing rules on an
+    instruction". Not done: those rules already take the instruction
+    apart by a `case-match` pattern, and T2 measured FTY heads at 10–15
+    lines against 6. Drop it, or do it anyway?
 - **Next action: T3 S3c, `xargs :guard`s on the rules** of the idiom output,
   where they verify: each rule's formals typed from its relation's
   signature in the IL (`(instr-list-p %a0)`, `(context-p c^u)`), with the
@@ -279,8 +301,16 @@
   - [ ] S3c. `xargs :guard`s on the rules where they verify (split from
     S3b): formals typed from the relations' signatures, with the FTY
     recognizers.
-  - [ ] S4. FTY accessors for rules on one typed value's fields (typing
-    rules on an instruction, functions on records).
+  - [x] S4. FTY accessors for rules on one typed value's fields (typing
+    rules on an instruction, functions on records). Done 2026-12-08 for
+    record reads, before S3c (user decision)
+    ([T3-fty-accessors](notes/T3-fty-accessors.md)): 753 reads by 67 FTY
+    accessors, each with a proved bridge to `%GET-FIELD` under the record's
+    type; output equal to S3b's with accessors mapped back; 3.0 tests on the
+    idiom output as today's (26/26, 46/46, 24/24); 26 functions lose
+    verified guards, program mode unchanged; certifies in 13 min 16 s;
+    gates pass, today's output unchanged. Instructions in typing rules: not
+    done, open question (Current state).
   - [ ] S5. Certify the new output and run the official test suite on it
     (feeds the test-suite item below).
 - [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`:
