@@ -1,0 +1,26 @@
+# Columns: part, functions, functions with CASE-MATCH, lines today (gen/wasm-3.0), lines idiom (gen/wasm-3.0-idiom)
+0_1-aux_vars.lisp 4 0 26 26
+0_2-aux_num.lisp 3 0 71 71
+0_3-aux_seq.lisp 19 0 457 457
+1_1-syntax_values.lisp 77 1 1144 1093
+1_2-syntax_types.lisp 192 16 4127 4054
+1_3-syntax_instructions.lisp 101 17 11804 11637
+1_4-syntax_modules.lisp 48 13 976 915
+2_0-validation_contexts.lisp 30 3 596 534
+2_1-validation_types.lisp 185 65 3450 2785
+2_2-validation_subtyping.lisp 22 12 563 368
+2_3-validation_instructions.lisp 284 223 16531 11490
+2_4-validation_modules.lisp 73 30 2179 1828
+3_0-numerics_relaxed.lisp 4 0 81 77
+3_1-numerics_scalar.lisp 36 0 1655 1655
+3_2-numerics_vector.lisp 193 0 6897 6897
+4_0-execution_configurations.lisp 88 17 1877 1770
+4_1-execution_values.lisp 52 29 1154 847
+4_2-execution_types.lisp 5 0 80 80
+4_3-execution_instructions.lisp 458 320 31149 16186
+4_4-execution_modules.lisp 72 0 3863 3859
+5_1-binary_values.lisp 36 3 914 906
+5_2-binary_types.lisp 32 0 1416 1416
+5_3-binary_instructions.lisp 24 0 252917 252917
+5_4-binary_modules.lisp 103 0 5295 5295
+total 2141 749 349222 327163

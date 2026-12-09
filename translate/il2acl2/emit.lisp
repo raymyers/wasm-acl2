@@ -10,6 +10,7 @@
 (include-book "top")
 (include-book "compile")
 (include-book "specialize")
+(include-book "idiom")
 (program)
 (set-state-ok t)
 
@@ -725,7 +726,10 @@
                 (let ((files (or (decl-files decls nil) (list "all"))))
                   (cforms-parts forms (suffix-min (form-file-indices forms decls files) (1- (len files)))
                                 files nil nil nil cx))
-                (let* ((events (part-events parts))
+                (let* ((parts (if (eq (tgt :style target) :idiom)
+                                  (idiom-parts parts) ; rule heads as CASE-MATCH (idiom.lisp)
+                                parts))
+                       (events (part-events parts))
                        (names (prog2$ (cw "~%il2acl2: ~x0 events, ~x1 builtins/overrides, ~x2 forms not translated, stubs: ~x3~%unsupported constructs (~x4):~%~x5~%"
                                (len events) (len builtins) (len skipped)
                                (reverse (cx-get :stubs cx)) (len (cx-get :errs cx))
