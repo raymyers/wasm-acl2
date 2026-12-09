@@ -4,8 +4,8 @@
   (win back S3c's 63 losses)
 - Date: 2026-12-09
 - Repo commit: `94e9024` plus the commit that adds this note
-- Status: first pass done; stopped for a **user decision** on the losses
-  that remain (finding 3)
+- Status: first pass done; the user decided option 2 for the losses that
+  remain (finding 3, "Decision for the user"): S3d second pass next
 
 ## Summary
 
@@ -178,6 +178,9 @@ How to go on with the 40 losses of finding 3 (and the cost of finding 6)?
 Recommendation: 2, measured before it is kept, because it changes no
 semantics. If its cost or its effect on the kept guards is too much,
 then 3.
+
+**Decided by the user (2026-12-09): option 2**, measured before it is
+kept; else 3. Plan: S3d second pass.
 
 ## Data
 

@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3d stopped for a user decision** (written 2026-12-09, at `94e9024` plus the S3d commit). Per-session
+> **Status: in progress, T3 S3d second pass next (guard `T` first everywhere)** (written 2026-12-09, at `94e9024` plus the S3d commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -126,23 +126,35 @@
   - Gates pass; today's 3.0 output is byte-identical. The helper order is
     an optional argument of `%TRY-GUARDED-T`, not a new rt macro: a new
     rt name changes today's `package.lsp`.
-- **Next action: User decision on S3d's remaining losses**
-  (T3-helper-guards, "Decision for the user"). 40 of the 52 are the
-  `$SUBST_*` family and its callers. Its guarded clique cannot verify,
-  because `resulttype` = `list(valtype)` and the generated `LIST-P` does
-  not check elements: `comptype-p` does not imply `valtype-list-p` of a
-  `FUNC` type's results. Its guard-`T` fallback is blocked by callee
-  signature guards (`$SUBST_TYPEVAR`, then `$MINUS_RECS`, …). Options:
-  1. check `list(X)`'s elements in the recognizers (stricter, a
-     semantics change; idiom style only);
-  2. guard `T` first for every function, not only helpers (no semantics
-     change; fewer of S3c's signature guards kept in the logic; not
-     measured);
-  3. accept the losses and go on to S5.
-
-  Recommended: 2, measured before it is kept; else 3. Also still open:
-  `%TRY-GUARDED-T` tries the guarded version without the `gz` and measure
-  alternatives (the clique needs `gz`).
+- **Next action: T3 S3d, guard `T` first for every function** (user
+  decision 2026-12-09: option 2 of T3-helper-guards, "Decision for the
+  user"). 40 of the 52 remaining losses are the `$SUBST_*` family and its
+  callers. Its guarded clique cannot verify, because `resulttype` =
+  `list(valtype)` and the generated `LIST-P` does not check elements, and
+  its guard-`T` fallback is blocked by callee signature guards
+  (`$SUBST_TYPEVAR`, then `$MINUS_RECS`, …).
+  - Do: every event with a guard goes out as `(%TRY-GUARDED-T 20 ev
+    :HELPER)` (or a renamed flag), so it first tries guard `T` and keeps
+    its signature guard only where guard `T` does not verify. Its
+    callers then get no obligation from a function that verifies with
+    `T`.
+  - Measure against S3d, from scratch and in the same run: modes
+    (`modes-diff.py` against `data/T3-helper-guards/modes-s3d.lsp` and
+    `T3-rule-guards/modes-s4.lsp`), how many of the 52 come back (the
+    `$SUBST` clique in particular), how many signature guards stay in
+    the logic (S3c: 414, `kept-guards.lsp`), and the time (S3d 21 min
+    30 s).
+  - Keep it if it wins back losses without losing verified functions;
+    if its cost or its effect on the kept guards is too much, report and
+    fall back to option 3 (accept the losses, go on to S5), recorded in
+    the note.
+  - Also open, and worth trying in the same pass if the clique still
+    fails: `%TRY-GUARDED-T` tries the guarded version without the `gz`
+    and measure alternatives (the clique is admitted only by `gz`).
+  - Gates as for S3d: `make check`, `check-3.0` with today's 3.0 output
+    unchanged (an rt change must not add a name: today's `package.lsp`
+    imports every rt name); the 3.0 tests on the idiom output
+    (`data/T3-fty-accessors/sem-tests/run.sh`).
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -377,10 +389,14 @@
     FTY lists; modes `:guards` 784 → 811 (28 gained, 1 lost); 12 of the
     63 won back, 52 remain; certifies in 21 min 30 s (S3c 18 min 6 s,
     same run); gates pass, today's output unchanged.
-  - [ ] **User decision**: the remaining 52 losses, 40 of them the
+  - [x] **User decision**: the remaining 52 losses, 40 of them the
     `$SUBST_*` family, blocked by `list(X)` not checking its elements
     (T3-helper-guards, "Decision for the user"): check `list(X)`'s
-    elements, guard `T` first for every function, or accept.
+    elements, guard `T` first for every function, or accept. Decided
+    2026-12-09: **guard `T` first for every function** (option 2),
+    measured before it is kept; else accept (option 3).
+  - [ ] S3d, second pass: guard `T` first for every function (Current
+    state, next action).
   - [x] S4. FTY accessors for rules on one typed value's fields (typing
     rules on an instruction, functions on records). Done 2026-12-08 for
     record reads, before S3c (user decision)
