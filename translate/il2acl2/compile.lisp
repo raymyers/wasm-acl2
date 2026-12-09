@@ -2204,6 +2204,56 @@
 (defun stub-defun (name formals)
   (stub-defun-msg name formals "Not translated (see the stub list in the file header)."))
 
+;; --- Formal types (style :idiom, T3 S3c) ----------------------------------
+;;
+;; cx :fn-types maps a generated function's name (string) to the IL types of
+;; its first formals, in order (nil where unknown): a def's parameter types,
+;; a relation's component types in the function's mode. il2acl2/fty.lisp
+;; (fty-idiom) turns them into the function's :guard. Only with :style :idiom.
+(defun mentions-tparam (ty tps)
+  (cond ((atom ty) nil)
+        ((and (is ty "VAR") (member-equal (second ty) tps)) t)
+        (t (or (mentions-tparam (car ty) tps) (mentions-tparam (cdr ty) tps)))))
+
+(defun param-types (ps tps)
+  ;; the types of the exp parameters (exp "_" ty); nil for one that names a
+  ;; type parameter
+  (cond ((endp ps) nil)
+        ((is (car ps) "EXP")
+         (cons (if (mentions-tparam (third (car ps)) tps) nil (third (car ps)))
+               (param-types (cdr ps) tps)))
+        (t (param-types (cdr ps) tps))))
+
+(defun record-fn-types (names types cx)
+  (if (or (endp names) (not (eq (cx-get :style cx) :idiom))) cx
+    (record-fn-types (cdr names) types
+                     (cx-put :fn-types (put-assoc-equal (cdr (car names)) types (cx-get :fn-types cx)) cx))))
+
+(defun bind-types (bs)
+  (if (endp bs) nil
+    (cons (if (is (car bs) "BIND") (third (car bs)) (car bs)) (bind-types (cdr bs)))))
+
+(defun rel-comp-types (x)
+  ;; the component types of relation x, in order
+  (mv-let (ps more) (def-parts x)
+    (let ((ty (second more)))
+      (cond ((mentions-tparam ty (typ-param-names ps)) nil)
+            ((and (is ty "TUP") (true-listp ty)) (bind-types (cdr ty)))
+            (t (bind-types (list ty)))))))
+
+(defun nils (n) (if (zp n) nil (cons nil (nils (1- n)))))
+
+(defun mode-formal-types (tys mode n x)
+  ;; the types of the formals of relation x's function in MODE (n formals)
+  (let ((ins (cond ((out-mode-p mode) (drop-positions tys (cdr mode) 0))
+                   ((given-mode-p mode) (butlast tys 1))
+                   ((eq mode :fun) (butlast tys 1))
+                   ((eq mode :fun2) (butlast tys 2))
+                   ((and (eq mode :split) (rel-splits-p x)) (append (butlast tys 1) (list nil)))
+                   ((eq mode :split) (butlast tys 1))
+                   (t tys))))
+    (if (<= (len ins) n) (append ins (nils (- n (len ins)))) (nils n))))
+
 ; (mv defun-or-nil builtin cx). Builtins (no clauses) are not emitted;
 ; BUILTIN is then (name-string . arity). A builtin whose name rt/ does not
 ; define (cx :rt-names, wasm3 M0) is emitted as a stub instead and listed
@@ -2223,7 +2273,9 @@
             (t (mv-let (body cx)
                  (cclauses cls formals
                            (cx-put :sink-binds (and (member-equal (second x) (cx-get :tests-first-defs cx)) t) cx))
-                 (mv (mk-defun name formals body) nil (cx-put :sink-binds nil cx))))))))
+                 (mv (mk-defun name formals body) nil
+                     (record-fn-types (list name) (param-types ps (typ-param-names ps))
+                                      (cx-put :sink-binds nil cx)))))))))
 
 ; --- Relations (plan §2.5) ----------------------------------------------
 ;
@@ -2435,6 +2487,9 @@
                (cx (cx-put :cur-rel (second x) cx)))
           (mv-let (prs cx) (crules rules mode formals (second x) cx)
             (let* ((rnames (rule-fn-names prs prs (cdr name) 0))
+                   (cx (record-fn-types (cons name rnames)
+                                        (mode-formal-types (rel-comp-types x) mode (len formals) x)
+                                        cx))
                    (cs (rule-calls rnames formals))
                    ;; member of a recursive group (not a fuel group): a rule
                    ;; function is below its relation and above the searches

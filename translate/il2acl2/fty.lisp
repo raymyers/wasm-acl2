@@ -1254,6 +1254,234 @@
   (union-eq *fty-std-imports*
             (union-eq *acl2-exports* *common-lisp-symbols-from-main-lisp-package*)))
 
+;; --- Inversion lemmas and rule guards (T3 S3c) ---------------------------
+;;
+;; The rules take values apart by CASE-MATCH patterns (car/cdr), and FTY's
+;; recognizers are disabled. A guard proof that needs a field's type, such as
+;; (natp x) for (:LOCAL.SET x) of an (instr-p i), gets it from an inversion
+;; lemma, one per field of each tagged case, as a forward-chaining rule:
+;;   (implies (and (instr-variable-p x) (equal (car x) :local.set))
+;;            (localidx-p/fty (car (cdr x))))
+;; and, for a sum split into families (instr), one per tag saying which
+;; family's recognizer holds. Each is proved by opening the recognizer once;
+;; a lemma that does not prove within the step limit is left out (:or).
+
+;; fixtype name (string) -> its recognizer (fsym or gsym), from the events
+(defun opt-value (k l)
+  (cond ((or (atom l) (atom (cdr l))) nil)
+        ((eq (car l) k) (cadr l))
+        (t (opt-value k (cddr l)))))
+
+(defun kw-opts-end (l)
+  ;; the elements of L after its leading keyword options
+  (if (and (consp l) (keywordp (car l)) (consp (cdr l))) (kw-opts-end (cddr l)) l))
+
+(defun pred-map (evs acc)
+  (cond ((atom evs) acc)
+        ((atom (car evs)) (pred-map (cdr evs) acc))
+        ((eq (car (car evs)) (ftysym "DEFTYPES")) (pred-map (cdr evs) (pred-map (cddr (car evs)) acc)))
+        ((member-eq (car (car evs)) (list (ftysym "DEFTAGSUM") (ftysym "DEFFLEXSUM") (ftysym "DEFPROD")
+                                          (ftysym "DEFLIST")))
+         (let ((name (cdr (second (car evs)))))
+           (pred-map (cdr evs) (acons name (or (opt-value :pred (cddr (car evs))) (fs name "-P")) acc))))
+        ((eq (car (car evs)) (ftysym "DEFFIXTYPE"))
+         (pred-map (cdr evs) (acons (cdr (second (car evs))) (opt-value :pred (cddr (car evs))) acc)))
+        (t (pred-map (cdr evs) acc))))
+
+(defun subst-xvar (body x)
+  (cond ((equal body (xvar)) x)
+        ((atom body) body)
+        (t (cons (subst-xvar (car body) x) (subst-xvar (cdr body) x)))))
+
+(defun inv-lemma (name pred tag concl)
+  (let ((x (fsym "X")))
+    (list 'make-event
+          (list 'quote
+                (list :or
+                      (list 'with-prover-step-limit 200000
+                            (list 'defthm name
+                                  (list 'implies (list 'and (list pred x) (list 'equal (list 'car x) tag))
+                                        concl)
+                                  :rule-classes (list (list :forward-chaining :trigger-terms (list (list pred x))))
+                                  :hints (list (list "Goal" :expand (list (list pred x))))))
+                      (list 'value-triple (list 'quote (list :not-proved name))))))))
+
+(defun tagsum-field-lemmas (sum pred tag fields i pmap)
+  ;; fields (sym [type] ...) of case TAG, at (car (cdr^(i+1) x))
+  (if (atom fields) nil
+    (let* ((f (car fields))
+           (ty (and (consp f) (consp (cdr f)) (fsym-p (cadr f)) (cdr (assoc-equal (cdr (cadr f)) pmap)))))
+      (append (and ty (list (inv-lemma (fs sum "-" (symbol-name tag) "-" (cdr (car f)) "-TYPE")
+                                       pred tag
+                                       (list ty (list 'car (cdr-n (1+ i) (fsym "X")))))))
+              (tagsum-field-lemmas sum pred tag (cdr fields) (1+ i) pmap)))))
+
+(defun tagsum-lemmas (sum pred prods pmap)
+  (cond ((atom prods) nil)
+        ((and (consp (car prods)) (keywordp (car (car prods))) (consp (cdr (car prods))))
+         (append (tagsum-field-lemmas sum pred (car (car prods)) (cadr (car prods)) 0 pmap)
+                 (tagsum-lemmas sum pred (cdr prods) pmap)))
+        (t (tagsum-lemmas sum pred (cdr prods) pmap))))
+
+(defun tags-of-prods (prods)
+  (cond ((atom prods) nil)
+        ((and (consp (car prods)) (keywordp (car (car prods))))
+         (cons (car (car prods)) (tags-of-prods (cdr prods))))
+        (t (tags-of-prods (cdr prods)))))
+
+(defun family-join-lemmas (sum pred fpred tags)
+  (if (atom tags) nil
+    (cons (inv-lemma (fs sum "-" (symbol-name (car tags)) "-FAMILY") pred (car tags) (list fpred (fsym "X")))
+          (family-join-lemmas sum pred fpred (cdr tags)))))
+
+(defun flex-direct-tag (prod)
+  ;; TAG of a product whose :cond is (and (consp x) (eq (car x) TAG)), else nil
+  (let ((c (opt-value :cond (cdr prod))))
+    (and (consp c) (eq (car c) 'and) (equal (len c) 3)
+         (equal (third c) (list 'eq (list 'car (xvar)) (car prod)))
+         (car prod))))
+
+(defun flex-field-lemmas (sum pred tag fields pmap)
+  (if (atom fields) nil
+    (let* ((f (car fields)) (opts (and (consp f) (cdr f)))
+           (ty (and (fsym-p (opt-value :type opts)) (cdr (assoc-equal (cdr (opt-value :type opts)) pmap))))
+           (body (opt-value :acc-body opts)))
+      (append (and ty body (not (equal body (xvar)))
+                   (list (inv-lemma (fs sum "-" (symbol-name tag) "-" (cdr (car f)) "-TYPE")
+                                    pred tag (list ty (subst-xvar body (fsym "X"))))))
+              (flex-field-lemmas sum pred tag (cdr fields) pmap)))))
+
+(defun flex-lemmas (sum pred prods pmap famtags)
+  (cond ((atom prods) nil)
+        ((not (consp (car prods))) (flex-lemmas sum pred (cdr prods) pmap famtags))
+        (t (let* ((p (car prods)) (tag (flex-direct-tag p))
+                  (fields (opt-value :fields (cdr p)))
+                  (f1 (and (consp fields) (null (cdr fields)) (car fields)))
+                  (fam (and f1 (equal (opt-value :acc-body (cdr f1)) (xvar))
+                            (fsym-p (opt-value :type (cdr f1))) (cdr (opt-value :type (cdr f1))))))
+             (append (cond (tag (flex-field-lemmas sum pred tag fields pmap))
+                           (fam (family-join-lemmas sum pred (cdr (assoc-equal fam pmap))
+                                                    (cdr (assoc-equal fam famtags))))
+                           (t nil))
+                     (flex-lemmas sum pred (cdr prods) pmap famtags))))))
+
+(defun ev-tags (evs acc)
+  ;; deftagsum name -> its tags
+  (cond ((atom evs) acc)
+        ((atom (car evs)) (ev-tags (cdr evs) acc))
+        ((eq (car (car evs)) (ftysym "DEFTYPES")) (ev-tags (cdr evs) (ev-tags (cddr (car evs)) acc)))
+        ((eq (car (car evs)) (ftysym "DEFTAGSUM"))
+         (ev-tags (cdr evs) (acons (cdr (second (car evs))) (tags-of-prods (kw-opts-end (cddr (car evs)))) acc)))
+        (t (ev-tags (cdr evs) acc))))
+
+(defun inversion-lemmas (evs pmap famtags)
+  (cond ((atom evs) nil)
+        ((atom (car evs)) (inversion-lemmas (cdr evs) pmap famtags))
+        ((eq (car (car evs)) (ftysym "DEFTYPES"))
+         (append (inversion-lemmas (cddr (car evs)) pmap famtags) (inversion-lemmas (cdr evs) pmap famtags)))
+        ((eq (car (car evs)) (ftysym "DEFTAGSUM"))
+         (let* ((name (cdr (second (car evs)))) (pred (cdr (assoc-equal name pmap))))
+           (append (tagsum-lemmas name pred (kw-opts-end (cddr (car evs))) pmap)
+                   (inversion-lemmas (cdr evs) pmap famtags))))
+        ((eq (car (car evs)) (ftysym "DEFFLEXSUM"))
+         (let* ((name (cdr (second (car evs)))) (pred (cdr (assoc-equal name pmap))))
+           (append (flex-lemmas name pred (kw-opts-end (cddr (car evs))) pmap famtags)
+                   (inversion-lemmas (cdr evs) pmap famtags))))
+        (t (inversion-lemmas (cdr evs) pmap famtags))))
+
+(defun add-inversions (units pmap famtags)
+  ;; units ((ids . evs) ...): each unit's lemmas after its events
+  (if (atom units) nil
+    (cons (append (car units) (inversion-lemmas (cdr (car units)) pmap famtags))
+          (add-inversions (cdr units) pmap famtags))))
+
+(defun remove-if-not-make-event (evs)
+  (cond ((atom evs) nil)
+        ((and (consp (car evs)) (eq (car (car evs)) 'make-event)) (cons (car evs) (remove-if-not-make-event (cdr evs))))
+        (t (remove-if-not-make-event (cdr evs)))))
+
+(defun count-make-events (units)
+  (if (atom units) 0
+    (+ (len (remove-if-not-make-event (cdr (car units)))) (count-make-events (cdr units)))))
+
+;; Guards: a function the compiler recorded (cx :fn-types, compile.lisp
+;; record-fn-types) gets (declare (xargs :guard (and (context-p c) ...))),
+;; one conjunct per formal whose IL type has a recognizer: a primitive type,
+;; a type with a fixtype, or a list or option of one. A formal %FUEL (fuel
+;; groups) is a natural number.
+(defun guard-conjunct (ty v pmap cx)
+  (cond ((null ty) nil)
+        ((atom-is ty "BOOL") (list 'booleanp v))
+        ((atom-is ty "NAT") (list 'natp v))
+        ((atom-is ty "INT") (list 'integerp v))
+        ((atom-is ty "RAT") (list 'rationalp v))
+        ((atom-is ty "TEXT") (list 'stringp v))
+        ((var-noargs-p ty cx)
+         (let ((p (and (tbl-name :typ (second ty) cx)
+                       (cdr (assoc-equal (fty-base (second ty) cx) pmap)))))
+           (and p (list p v))))
+        ((and (nodep ty "ITER" 2) (var-noargs-p (second ty) cx) (tbl-name :typ (second (second ty)) cx)
+              (or (atom-is (third ty) "LIST") (atom-is (third ty) "OPT")))
+         (let ((p (cdr (assoc-equal (spec-name (list (if (atom-is (third ty) "LIST") :list :opt) (second (second ty))) cx)
+                                    pmap))))
+           (and p (list p v))))
+        (t nil)))
+
+(defun guard-conjuncts (formals tys pmap cx)
+  (cond ((atom formals) nil)
+        ((equal formals nil) nil)
+        (t (let ((c (if (equal (car formals) (gsym "%FUEL"))
+                        (list 'natp (car formals))
+                      (and (consp tys) (guard-conjunct (car tys) (car formals) pmap cx)))))
+             (append (and c (list c))
+                     (guard-conjuncts (cdr formals) (and (consp tys) (cdr tys)) pmap cx))))))
+
+(defun strip-suffix (suf s)
+  (and (< (length suf) (length s))
+       (equal (subseq s (- (length s) (length suf)) (length s)) suf)
+       (subseq s 0 (- (length s) (length suf)))))
+
+(defun fn-types-of (name fntypes)
+  (or (assoc-equal name fntypes)
+      (let ((b (strip-suffix "/%F" name))) (and b (assoc-equal b fntypes)))))
+
+(defun guarded-defun (d fntypes pmap cx)
+  ;; (mv defun added-p)
+  (let ((e (and (consp d) (eq (car d) 'defun) (true-listp d) (gsym-p (second d))
+                (fn-types-of (cdr (second d)) fntypes))))
+    (if (not e) (mv d nil)
+      (let ((cs (guard-conjuncts (third d) (cdr e) pmap cx)))
+        (if (endp cs) (mv d nil)
+          (let ((g (list 'declare (list 'xargs :guard (fsyms-to-gsyms (if (endp (cdr cs)) (car cs) (cons 'and cs)))))))
+            (mv (if (and (consp (fourth d)) (eq (car (fourth d)) 'declare))
+                    (list* 'defun (second d) (third d) (fourth d) g (nthcdr 4 d))
+                  (list* 'defun (second d) (third d) g (nthcdr 3 d)))
+                t)))))))
+
+(defun guarded-defuns (ds fntypes pmap cx n)
+  (if (atom ds) (mv nil n)
+    (mv-let (d1 added) (guarded-defun (car ds) fntypes pmap cx)
+      (mv-let (rest n) (guarded-defuns (cdr ds) fntypes pmap cx (if added (1+ n) n))
+        (mv (cons d1 rest) n)))))
+
+(defun guarded-event (ev fntypes pmap cx n)
+  (cond ((and (consp ev) (eq (car ev) 'defun)) (guarded-defuns (list ev) fntypes pmap cx n))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion))
+         (mv-let (ds n) (guarded-defuns (cdr ev) fntypes pmap cx n) (mv (list (cons 'mutual-recursion ds)) n)))
+        (t (mv (list ev) n))))
+
+(defun guarded-events (evs fntypes pmap cx n)
+  (if (atom evs) (mv nil n)
+    (mv-let (e1 n) (guarded-event (car evs) fntypes pmap cx n)
+      (mv-let (rest n) (guarded-events (cdr evs) fntypes pmap cx n)
+        (mv (append e1 rest) n)))))
+
+(defun guarded-parts (parts fntypes pmap cx n)
+  (if (atom parts) (mv nil n)
+    (mv-let (evs n) (guarded-events (cdr (car parts)) fntypes pmap cx n)
+      (mv-let (rest n) (guarded-parts (cdr parts) fntypes pmap cx n)
+        (mv (cons (cons (car (car parts)) evs) rest) n)))))
+
 ; --- The types in the parts (T3 S3b) --------------------------------------
 ;
 ; Runs after the main translator's phase 1 (emit.lisp), which left the parts
@@ -1456,6 +1684,9 @@
       (let ((errs (append errs (reverse (cx-get :errs cx)))))
         (if errs (mv (msg "il2acl2 FTY types: ~x0" errs) state)
           (let* ((fnames (append (strip-cdrs (function-names (cx-get :tbl cx))) (cx-get :rt-names cx)))
+                 (pmap (pred-map (all-unit-events units) nil))
+                 (units (add-inversions units pmap (ev-tags (all-unit-events units) nil)))
+                 (n-inv (count-make-events units))
                  (kinds (reverse (cx-get :fty-kinds cx)))
                  (allevs (all-unit-events units))
                  (names (fty-names allevs fnames (cons nil nil)))
@@ -1470,7 +1701,9 @@
                  (old-names (all-defun-names (part-events parts)))
                  (dropped (dropped-of old-names recs)))
             (mv-let (anchored aerrs) (anchor-units units (def-sites parts 0 nil) cx)
-              (let* ((new-parts (splice-parts parts 0 recs anchored))
+              (mv-let (new-parts n-guarded)
+                (guarded-parts (splice-parts parts 0 recs anchored) (cadr (member :fn-types g)) pmap cx 0)
+              (let* (
                      (new-events (part-events new-parts))
                      (left (intersection-equal (helpers-only dropped) (collect-gsyms new-events nil)))
                      (twice (intersection-equal (car names) (all-defun-names new-events)))
@@ -1488,12 +1721,13 @@
                          (prog2$
                           (progn$
                           (cw "~%il2acl2 FTY: ~x0 record reads by FTY accessor, ~x1 left as %GET-FIELD~%" n-access n-left)
+                          (cw "~%il2acl2 FTY: ~x0 inversion lemmas; ~x1 functions with a :guard from their signature~%" n-inv n-guarded)
                           (cw "~%il2acl2 FTY: ~x0 types: ~x1 sums, ~x2 products, ~x3 records, ~x4 aliases, ~x5 leaves, ~x6 parameterized (no FTY type); ~x7 events in ~x8 units; ~x9 generated recognizers and helpers replaced~%"
                               (len kinds) (count-kind :sum kinds) (count-kind :prod kinds)
                               (count-kind :rec kinds) (count-kind :alias kinds)
                               (count-kind :leaf kinds) (count-kind :params kinds) (len allevs)
                               (len anchored) (len dropped)))
-                          (write-idiom-package target clash rt-names state)))))))))))))
+                          (write-idiom-package target clash rt-names state))))))))))))))
 
 (defun fty-idiom (target state)
   (mv-let (erp frags state) (read-list-file (tgt :fragments target) state)

@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 S3c next** (written 2026-12-08, at `975f86d` plus the S4 commit). Per-session
+> **Status: in progress, T3 S3d next** (written 2026-12-08, at `fa31655` plus the S3c commit). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -86,6 +86,9 @@
     guard on `UN-P`'s N, say) removes the wrappers and puts the facts where
     they help. This is small, and was recommended before S3c
     (T3-fty-guards finding 1).
+    S3c did not need it: the FTY field types, and so the inversion
+    lemmas and the guards, use the wrapper, and the facts about the wrapper
+    apply (T3-rule-guards).
   - Failed guard attempts overrun the config's 20 s time limit (up to 80 s
     in `4_3`, T3-fty-guards finding 4). A prover step limit in place of the
     time limit would make them stop quickly.
@@ -95,23 +98,31 @@
   - Records are long (a 2-field `DEFFLEXSUM` is 15–20 lines) because the
     `:%REC` alist shape is spelled out. That is tied to the open
     representation decision.
-- **Next action: T3 S3c, `xargs :guard`s on the rules** of the idiom output,
-  where they verify: each rule's formals typed from its relation's
-  signature in the IL (`(instr-list-p %a0)`, `(context-p c^u)`), with the
-  FTY recognizers of S3b. Not started. Points for it:
-  - The rules already call the FTY recognizers (S3b); the guards are
-    the rest of the T2 decision ("`case-match` heads … with the FTY
-    recognizers as guards").
-  - FTY's recognizers are disabled except enumerations'; guard proofs over
-    `INSTR-P` need its inversion lemmas, not the enabled definition
-    (step.md, Equality theorems).
-  - Failed guard attempts now cost real time: `4_3` certifies in 294.5 s
-    against 39.6 s at S3, mostly `Step_read` attempts that overrun the
-    20 s limit (T3-fty-guards finding 4). Watch that number.
-  - Gates as for S3b: `make check`, `check-3.0` with today's 3.0 output
-    unchanged; certify the idiom output with `cert.pl
-    gen/wasm-3.0-idiom/wasm3` (about 12 min from scratch) and compare its
-    modes with `data/T3-fty-guards/modes-idiom.lsp`.
+- **S3c is done** ([T3-rule-guards](notes/T3-rule-guards.md)): relation,
+  rule and def functions of the idiom output get a `:guard` from their IL
+  signature (`(and (context-p c^u) (instr-p %a1) (instrtype-p %a2))`),
+  kept only where it verifies (`%TRY-GUARDED-T` in `rt/builtins-3.0.lisp`
+  falls back to no guard). 400 forward-chaining inversion lemmas (398
+  proved) give the field types that `case-match` patterns take apart.
+  - 1,189 functions get a guard; 414 keep it. Modes `:guards` 760 → 784
+    (87 gained, 63 lost), program mode unchanged. `Instr_ok` rules 32 → 51.
+  - Certifies in 18 min 11 s against 12 min 34 s for S4 (same run):
+    `4_3` 582.7 s against 300.5 s, failed guarded attempts.
+  - 3.0 tests on the idiom output unchanged (26/26, 46/46, 24/24); no
+    hypotheses added.
+- **Next action: T3 S3d, win back S3c's 63 losses** (T3-rule-guards
+  finding 4). A callee whose signature guard now verifies blocks a caller
+  that has no guard implying it:
+  - helpers without a recorded signature (`…/ITERn`, `…/ALLn`,
+    `…/UPTOn`; 30 losses) need types: an iterator's element type, a
+    search's bound variables;
+  - types without a list type (`typevar*`) leave a formal unguarded, so the
+    `$SUBST_*` clique's guarded attempt fails and its guard-`T` fallback
+    is blocked by `$SUBST_NUMTYPE`'s guard;
+  - watch the time: each failed guarded attempt costs up to 20 s.
+  Gates as for S3c: `make check`, `check-3.0` with today's 3.0 output
+  unchanged; certify the idiom output from scratch and compare its modes
+  with `data/T3-rule-guards/modes-s3c.lsp` (`modes-diff.py`).
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -329,9 +340,18 @@
     values; modes `:guards` 606 → 786 (115 gained, 2 lost, program mode
     unchanged); certifies in 12 min 14 s (8 min 13 s at S3: real guard
     attempts in `4_3`, 294.5 s); gates pass, today's output unchanged.
-  - [ ] S3c. `xargs :guard`s on the rules where they verify (split from
+  - [x] S3c. `xargs :guard`s on the rules where they verify (split from
     S3b): formals typed from the relations' signatures, with the FTY
-    recognizers.
+    recognizers. Done 2026-12-08 ([T3-rule-guards](notes/T3-rule-guards.md)):
+    relation, rule and def functions get their signature's guard (1,189),
+    kept where it verifies (414; `%TRY-GUARDED-T` falls back to none); 400
+    inversion lemmas (398 proved); modes `:guards` 760 → 784 (87 gained, 63
+    lost), program mode unchanged; `Instr_ok` rules 32 → 51; 3.0 tests on
+    the idiom output unchanged; certifies in 18 min 11 s (S4 12 min 34 s,
+    same run); gates pass, today's output unchanged.
+  - [ ] S3d. Win back S3c's 63 losses: guards for helpers (iterators,
+    searches) and list types where a signature lacks one
+    (T3-rule-guards finding 4).
   - [x] S4. FTY accessors for rules on one typed value's fields (typing
     rules on an instruction, functions on records). Done 2026-12-08 for
     record reads, before S3c (user decision)

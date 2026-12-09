@@ -48,6 +48,20 @@
         ((and (consp ev) (eq (car ev) 'mutual-recursion)) (cadr (cadr ev)))
         (t nil)))
 
+; A defun (or a defun of a mutual-recursion) that declares a :guard.
+(defun decls-have-guard (ds)
+  (and (consp ds)
+       (or (and (consp (car ds)) (eq (car (car ds)) 'declare)
+                (consp (cdr (car ds))) (consp (cadr (car ds))) (eq (car (cadr (car ds))) 'xargs)
+                (member-eq :guard (cdr (cadr (car ds)))) t)
+           (decls-have-guard (cdr ds)))))
+
+(defun event-has-guard (ev)
+  (cond ((and (consp ev) (eq (car ev) 'defun) (true-listp ev)) (decls-have-guard (cdddr ev)))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion) (true-listp ev))
+         (or (event-has-guard (cadr ev)) (and (consp (cddr ev)) (event-has-guard (cons 'mutual-recursion (cddr ev))))))
+        (t nil)))
+
 ; each event: (%TRY-LOGIC ev) then (%TRY-GUARDS name); with PROGRAM (config
 ; :program, wasm3 M0) the event as it is, under the book's (program) default
 (defun wrap-try-logic (evs pkg program)
@@ -71,6 +85,12 @@
         ;; config :termination lemmas go out as they are
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::defthm)))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+        ;; an event with a :guard (style :idiom, T3 S3c): first the guarded
+        ;; version with its guards verified, else as without the guard
+        ((and (natp program) (event-has-guard (car evs)))
+         (list* (list (intern$ "%TRY-GUARDED-T" pkg) program (car evs))
+                (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
+                (wrap-try-logic (cdr evs) pkg program)))
         ((natp program)
          (list* (list (intern$ "%TRY-LOGIC-T" pkg) program (car evs))
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
@@ -771,6 +791,7 @@
                                                   :kept-variants (cx-get :kept-names cx)
                                                   :kept-dropped (remove-duplicates-equal (cx-get :kept-dropped cx))
                                                   :partial (cx-get :partial cx)
+                                                  :fn-types (cx-get :fn-types cx)
                                                   :errs (reverse (cx-get :errs cx))
                                                   :config config
                                                   :target target
