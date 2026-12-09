@@ -122,7 +122,10 @@
   - watch the time: each failed guarded attempt costs up to 20 s.
   Gates as for S3c: `make check`, `check-3.0` with today's 3.0 output
   unchanged; certify the idiom output from scratch and compare its modes
-  with `data/T3-rule-guards/modes-s3c.lsp` (`modes-diff.py`).
+  with `data/T3-rule-guards/modes-s3c.lsp` (`modes-diff.py`, with the
+  guarded list from `guarded.py`; T3-rule-guards "Data"). Measure S3c and
+  S3d in the same run, or note that the times come from different runs:
+  S3c's 18 min 11 s was measured while a second build ran.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,

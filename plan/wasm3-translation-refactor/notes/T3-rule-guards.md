@@ -187,7 +187,8 @@ Measured:
 
 - `probe.lisp`: the probe of finding 1 (inversion lemmas from FTY's table,
   guarded copies of rules).
-- `guarded.txt`: the 1,189 functions with a signature guard.
+- `guarded.py`, `guarded.txt`: the 1,189 functions with a signature guard
+  (`python3 guarded.py gen/wasm-3.0-idiom`, from `translate/`).
 - `kept-guards.lsp`, `kept.txt`: which of them keep it after certification.
 - `modes-s4.lsp`, `modes-s3c.lsp`, `modes-diff.py`, `modes.txt`: the
   defun-modes of S4's and S3c's idiom output, function by function, and
@@ -199,7 +200,8 @@ To reproduce, from `translate/` in `nix develop ..`:
 1. `make gen SPEC=3.0`, then `make gen SPEC=3.0 STYLE=idiom`;
 2. remove `gen/wasm-3.0-idiom/*.cert` (the package changes), then
    `$CERT -j 4 gen/wasm-3.0-idiom/wasm3`;
-3. modes as in T3-fty-guards (`data/T3-fty-guards/modes-idiom.lsp`), then
+3. modes as in T3-fty-guards (`data/T3-fty-guards/modes-idiom.lsp`), the
+   guarded list with `guarded.py`, then
    `python3 modes-diff.py modes-s4.lsp <new> guarded.txt`;
 4. from `tests/sem-3.0/`: `acl2 < ../../../plan/wasm3-translation-refactor/notes/data/T3-rule-guards/kept-guards.lsp`;
 5. the tests: as in T3-fty-accessors (`sem-tests/run.sh`).
