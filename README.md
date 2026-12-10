@@ -22,13 +22,17 @@ The repository holds two semantics that share no code. The first is generated fr
 nix develop
 make -C translate check        # 1.0: regenerate, compare with the checked-in output, certify, test
 make -C translate check-2.0
-make -C translate check-3.0    # generate and certify gen/wasm-3.0 (about 5 min), run its test books
+make -C translate check-3.0    # generate and certify gen/wasm-3.0 (about 5 min), run its test books; then the same for the idiom output (about 11 min)
 make -C translate spec-data spec SPEC=3.0   # the spec-test-3 suite (about 2 hours)
 make -C engine check
 make -C demo all check
 ```
 
 Plans and notes, with the measurements behind every number: [wasm1-translation](plan/wasm1-translation/plan.md), [wasm3-translation-prep](plan/wasm3-translation-prep/plan.md), [wasm3-translation](plan/wasm3-translation/plan.md) (evidence for 3.0: [evidence.md](plan/wasm3-translation/evidence.md)), [wasm3-demo](plan/wasm3-demo/plan.md), [wasm-engine](plan/wasm-engine/plan.md).
+
+### A second, readable output of 3.0
+
+`make -C translate gen SPEC=3.0 STYLE=idiom` writes the same semantics again as `translate/gen/wasm-3.0-idiom` (package `W3S`): rules as `case-match` patterns, FTY types for the syntax, guards from the signatures, about 43,000 lines against 116,000. It lives beside `translate/gen/wasm-3.0`, which stays the engine's specification and which the idiom generator loads. No theorem links the two outputs. The evidence is the spec-test-3 suite run on both (`make -C translate spec SPEC=3.0 STYLE=idiom`): 255 of 258 scripts give the same result command by command, and the other three differ only where `gen/wasm-3.0` runs out of time. `make -C translate check-3.0` certifies both and compares their test results and defun-modes. Plan and notes: [wasm3-translation-refactor](plan/wasm3-translation-refactor/plan.md).
 
 ## Verified engine for WASM 3.0 (work in progress)
 

@@ -4,7 +4,7 @@
   `translate/gen/wasm-3.0` or lives alongside it" (**User decision**)
 - Date: 2026-12-09
 - Repo commit: `7c2d453` plus the commit that adds this note
-- Status: open; the question is with the user
+- Status: final; the user chose option 1, alongside, on 2026-12-09
 
 ## Summary
 
@@ -61,7 +61,24 @@ switching would cost. Nothing is changed by this note.
    generator, the demo's glue, the tests' sources. The largest and the
    least predictable.
 
+## Decision and what was done
+
+**Alongside** (user, 2026-12-09). Done for it:
+
+- `make -C translate check-3.0-idiom`, run at the end of `check-3.0`:
+  regenerates and certifies the idiom output, then
+  `tests/sem-3.0/check-idiom.sh` requires of the builtins, subtyping and
+  instruction-typing tests the line today's output prints, and of every
+  function the defun-mode recorded in `tests/sem-3.0/modes-3.0-idiom.lsp`
+  (1,761 functions: 743 `:guards`, 916 `:logic`, 102 program). First run:
+  10 min 27 s. With one mode changed in the file by hand the script
+  reports the difference.
+- `README.md`: a paragraph on the second output and what links it to the
+  first.
+- `step.md`: the gate, and how to update the modes file.
+
 ## Evidence
+
 
 - `data/T4-switch-over/names-in-both.lsp` (run from `translate/`, both
   outputs certified), `names-in-both.txt`.

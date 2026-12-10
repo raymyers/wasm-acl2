@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T4 (switch-over): the decision is the user's.** T3 is done but for the sequence splits (open); L5 and L6 were cancelled by the user (written 2026-12-09, at `11e10aa` plus the commit after it). Per-session
+> **Status: T0–T4 done but for one open item** (the sequence splits of T3; L5 and L6 cancelled by the user). The idiom output lives alongside today's (user decision 2026-12-09) and is in the 3.0 gate (written 2026-12-09, at `26080f9` plus the commit after it). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -298,14 +298,19 @@
   format are at 26%, syntax at 72%.
 - **User decision 2026-12-09: L5 and L6 are cancelled; proceed with T4.**
   The sequence splits were not named and stay open.
-- **T4 is stopped at its first item, a user decision: replace today's
-  output or live alongside it** ([T4-switch-over](notes/T4-switch-over.md)).
-  The evidence: the idiom generator loads today's output for witnesses;
-  the engine (702 theorems) is stated and proved about `w3t::` functions;
-  107 of the 117 functions it and the demo name exist in both outputs,
-  but with other bodies; no theorem links the two outputs, the suite
-  does. Options: alongside; alongside with a bridge theorem `w3s::step =
-  w3t::step`; replace. Asked 2026-12-09.
+- **T4 is done: the idiom output lives alongside today's** (user decision
+  2026-12-09, [T4-switch-over](notes/T4-switch-over.md)).
+  - Today's output (`W3T`) stays the engine's specification and the
+    source of the FTY witnesses. The engine, the demo and the tests are
+    not moved. No theorem links the outputs; the suite on both does.
+  - `make -C translate check-3.0` now ends with `check-3.0-idiom` (about
+    11 minutes more): regenerate, certify, same lines of the 3.0 tests as
+    today's output, defun-modes as in `tests/sem-3.0/modes-3.0-idiom.lsp`.
+    A wrong modes file fails it (tried).
+  - `README.md` has a paragraph on the second output.
+- **What is open in this plan:** the sequence splits of T3 (not cancelled,
+  not done), and the three open decisions below (constructor names,
+  strictness of options, `%RULE` tags). Nothing else is planned.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -662,11 +667,25 @@
 
 ### T4. Switch-over
 
-- [ ] Decide whether the new output replaces `translate/gen/wasm-3.0` or lives
+- [x] Decide whether the new output replaces `translate/gen/wasm-3.0` or lives
   alongside it. Downstream users are `engine/` (its theorems name the
   generated functions), the demo and the tests.
-- [ ] Move the downstream users over, or keep the equality theorems as the
-  bridge between old and new names.
+  **User decision 2026-12-09: alongside**
+  ([T4-switch-over](notes/T4-switch-over.md)). Today's output stays the
+  engine's specification and the idiom generator's witness source; the
+  idiom output is the readable one.
+- [x] Move the downstream users over, or keep the equality theorems as the
+  bridge between old and new names. Settled by the decision above: the
+  engine, the demo and the tests stay on `W3T`, nothing moves. There are
+  no equality theorems; the bridge is the official suite on both outputs
+  (user decision 2026-12-08). A bridge theorem `w3s::step = w3t::step`
+  was offered and not chosen.
+- [x] The idiom output in the gates (added 2026-12-09, follows from
+  "alongside"). `make -C translate check-3.0` ends with `check-3.0-idiom`:
+  regenerate, certify, the 3.0 tests give today's lines
+  (`tests/sem-3.0/check-idiom.sh`), defun-modes as in
+  `tests/sem-3.0/modes-3.0-idiom.lsp`. The README says what the second
+  output is. The official suite stays outside the gate (an hour).
 
 ## Open decisions (the user's)
 

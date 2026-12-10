@@ -15,6 +15,7 @@ Execute these steps:
   * When `translate/il2acl2/`, `translate/rt/` or the 3.0 config changes: `make -C translate check-3.0`.
   * When the 3.0 output changes: also `make -C engine check`. The engine's theorems name the generated functions.
   * A change of defun-modes in the 3.0 output fails `t0-modes-3.0`. If it is intended, run `make -C translate modes SPEC=3.0`, commit the new `tests/sem-3.0/modes-3.0.lsp`, and list the changed functions in the note.
+  * `make -C translate check-3.0` ends with `check-3.0-idiom` (since T4, 2026-12-09): it regenerates and certifies the idiom output and compares it with today's (same lines of the 3.0 tests; defun-modes as in `tests/sem-3.0/modes-3.0-idiom.lsp`). After an intended change of modes, copy the file the gate names over `modes-3.0-idiom.lsp` and list the changed functions in the note. The official suite is not in the gate: after a change of the idiom output, run `make -C translate spec SPEC=3.0 STYLE=idiom` (an hour) and compare with `notes/data/T3-conformance/compare.sh`.
   * `translate/idiom/` is not in a gate: certify the books you touch there with `cert.pl`.
 * If successful, in one commit with the work:
   * mark the item complete in PLAN, with measured results and a link to the note

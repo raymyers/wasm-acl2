@@ -59,7 +59,7 @@ TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$
 GEN_PATTERNS := *.lisp *.lsp *.acl2
 TEST_BOOKS := $(patsubst %.lisp,%,$(wildcard tests/*.lisp tests/sem/*.lisp))
 
-.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 decode
+.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 check-3.0-idiom decode
 
 il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
@@ -260,6 +260,20 @@ check-3.0:
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0/wasm3 tests/sem-3.0/t3-numerics-3.0 tests/sem-3.0/t3-simd-3.0 tests/sem-3.0/t3-builtins-3.0 tests/sem-3.0/t5-subtyping-3.0 tests/sem-3.0/t6-instr-typing-3.0 tests/sem-3.0/t0-modes-3.0
 	@grep -h "T3 numerics (3.0)\|T3 SIMD (3.0)\|T3 builtins (3.0)\|T5 subtyping (3.0)\|T6 instruction typing (3.0)" tests/sem-3.0/*.cert.out
 	@echo "gen/wasm-3.0 certified; stubs: $$(sed -n "/^; Stubs/,/^;$$/p" gen/wasm-3.0/wasm3.lisp | grep -c "^;   ")"
+	$(MAKE) check-3.0-idiom
+
+# The idiom output of 3.0 (plan/wasm3-translation-refactor T4: it lives
+# beside today's output, which stays the engine's specification and the
+# source of the FTY witnesses). Regenerate it, certify it, and compare it
+# with today's: the 3.0 tests give the same lines, the defun-modes are those
+# of tests/sem-3.0/modes-3.0-idiom.lsp. Needs today's output and its tests
+# certified (check-3.0 does that first). The official suite is not part of
+# the gate (an hour): make spec SPEC=3.0 STYLE=idiom.
+check-3.0-idiom:
+	$(MAKE) gen SPEC=3.0 STYLE=idiom
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0-idiom/wasm3
+	cd tests/sem-3.0 && ACL2=$(ACL2) sh check-idiom.sh
+	@echo "gen/wasm-3.0-idiom certified: $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c .) lines, $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c '(DEFUN ') functions"
 
 clean:
 	rm -rf .check-gen-1 .check-gen-2 gen.log
