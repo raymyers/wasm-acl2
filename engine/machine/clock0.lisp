@@ -50,6 +50,12 @@
   (implies (consp x) (equal (cons (car x) (cdr x)) x)))
 
 ; entering an administrative term: the entry rebuilds exactly that term
+; an entry rebuilt from its four fields is the entry
+(local (defthm entry-rebuilt
+  (implies (and (consp x) (consp (cdr x)) (consp (cddr x)) (consp (cdddr x))
+                (not (cddddr x)) (equal (car x) k))
+           (equal (list k (cadr x) (caddr x) (cadddr x)) x))))
+
 (defthm machine-abs-of-enter-step
   (implies (and (consp (ms-is s)) (enterable-p (car (ms-is s))))
            (equal (machine-abs (enter-step s)) (machine-abs s)))

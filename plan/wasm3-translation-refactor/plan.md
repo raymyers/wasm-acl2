@@ -13,9 +13,18 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: T0–T4 done but for one open item** (the sequence splits of T3; L5 and L6 cancelled by the user). The idiom output lives alongside today's (user decision 2026-12-09) and is in the 3.0 gate (written 2026-12-09, at `26080f9` plus the commit after it). Per-session
+> **Status: T0–T4 done but for one open item** (the sequence splits of T3; L5 and L6 cancelled by the user). **Since the consolidation of 2026-12-09 (`7de1b4e`, user decision) the refactored output is the only one on `main`**: see "Consolidation" below, which supersedes T4's "alongside" and every mention below of `gen/wasm-3.0-idiom`, package `W3S`, `STYLE=idiom`, `check-3.0`, `translate/idiom/` and the 1.0 gate. Those entries are kept as the record of how the work went; the old phases are in the `old-phases` branch. Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
+
+## Consolidation (2026-12-09)
+
+- **One output.** `translate/gen/wasm-3.0`, package `W3T`, is the refactored output (the names the old-style output had, so the tests, the demo and the engine keep theirs). `make -C translate check` is the only gate: IL up to date, deterministic generation, certification, the six test books (numerics and SIMD run on the output directly) and the mode manifest.
+- **Removed from `main`:** the old-style 3.0 output and its gates, the 1.0 and 2.0 targets, `translate/idiom/`, the hand-written 1.0 port, the Nix packages and checks of 1.0 and 2.0, and the plans `wasm1-translation`, `wasm3-translation-prep`, `wasm3-translation`.
+- **The generator no longer needs the old output.** It asked the old output's recognizers which example values a type accepts; the answers are now a checked-in record, `config/wasm-3.0-witness.lsp`. Output byte-identical to before (after the package rename); generation takes 8 s.
+- **Each function is written in the form that certifies.** `config/wasm-3.0-admit.lsp` records, per function, guards verified / logic / program and the measure that worked; `make -C translate admit` rewrites it (about 15 min). Certification: 601 → 229 CPU s.
+- **Measured on the consolidated output:** 1,761 functions, 743 guards verified, 916 logic, 102 program; 37,998 lines; official suite 64,013 of 64,018, per-script results identical to the run before the consolidation (1 h 01 min, 6 jobs).
+- **Not migrated yet:** `engine/` and `demo/` (see the README).
 
 ## Current state
 

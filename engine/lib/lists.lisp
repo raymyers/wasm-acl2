@@ -162,7 +162,9 @@
 ; MV-NTH is kept disabled by the proof books; a component of an explicit MV
 (defthm mv-nth-of-cons-and-constant
   (implies (syntaxp (quotep n))
-           (equal (mv-nth n (cons a b)) (if (zp n) a (mv-nth (1- n) b)))))
+           (equal (mv-nth n (cons a b)) (if (zp n) a (mv-nth (1- n) b))))
+  ; the specification's books (FTY) leave MV-NTH disabled
+  :hints (("Goal" :in-theory (enable mv-nth))))
 
 ; REVAPPEND: with an accumulator that is not NIL it is an APPEND, so
 ; (revappend x nil) is the one form that stays.
