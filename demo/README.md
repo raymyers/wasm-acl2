@@ -17,7 +17,7 @@ wabt.js, Playwright with headless Chromium and Firefox, pngquant):
 
 ```sh
 nix develop
-make -C translate gen SPEC=3.0      # translate/gen/wasm-3.0 (not checked in)
+make -C translate check             # translate/gen/wasm-3.0 (not checked in), certified
 make -C demo                        # demo/build/: wasm3.js and the page (build/web)
 make -C demo check                  # the tests below
 ```
@@ -48,13 +48,14 @@ and Firefox against native `WebAssembly`: Step, Run to end, breakpoints), `lines
 (the WAT line of every step against hand-written lines) and `chains`
 (rule chains of every step against hand-written ones). `conformance-quick`
 and `conformance` (the whole subset, about 25 minutes) need ACL2's spec
-results: `make -C translate spec-data spec SPEC=3.0` (about 11 minutes).
+results: `make -C translate spec-data spec` (about an hour).
 
 ## What is derived from what
 
 | output (`demo/build/`) | made from | by |
 |---|---|---|
-| `lisp/NN-*.lisp`, `ORDER` | `translate/gen/wasm-3.0/*.lisp` (the 27 books, include order), `translate/rt/*.lisp` | `extract/extract.lisp` in ACL2's raw Lisp (`make extract`) |
+| `lisp/NN-*.lisp`, `ORDER` | `translate/gen/wasm-3.0/*.lisp` (the 25 books, include order), `translate/rt/*.lisp` | `extract/extract.lisp` in ACL2's raw Lisp, after including the certified books (`make extract`) |
+| `lisp/00-world.lisp` | the ACL2 world: the functions of the FTY types (recognizers, accessors) that the books call | the extractor (ACL2's `cltl-def-from-name`) |
 | `lisp/driver.lisp` | named functions of `translate/tests/spec/t7-lib-3.0.lisp` (the ACL2 conformance driver) | the extractor |
 | `lisp/tests/*.lisp`, `lisp/data/*.json`, `lisp/tests/units-expected.json` | the checking functions and data of `translate/tests/sem*/`; `test/units.lsp` evaluated in ACL2 | the extractor |
 | `lisp/REPORT` | every extraction: events per kind, rewrites, names the shim must provide | the extractor |
@@ -68,10 +69,30 @@ it, and anything derived goes to `demo/build/` (not checked in).
 
 A closed table of ACL2 events (anything else is an error), package-
 qualified printing, and mechanical rewrites, each the same for every form:
-number literals JSCL cannot read (ratios, integers beyond 2^53), clause
-chains flattened (the JS parsers' nesting limit), and self-recursion into
-loops (JS stacks are small). Each entry has its reason next to it;
-[`notes/W2-extractor.md`](../plan/wasm3-demo/notes/W2-extractor.md).
+ACL2 macros expanded by their own definitions (`case-match`, `b*`, the FTY
+accessors), number literals JSCL cannot read (ratios, integers beyond
+2^53), long `or`s and clause chains flattened (the JS parsers' nesting
+limit), and self-recursion into loops (JS stacks are small). Each entry
+has its reason next to it;
+[`notes/W2-extractor.md`](../plan/wasm3-demo/notes/W2-extractor.md)
+describes the extractor as written for the first output style.
+
+The FTY type definitions of the books are not translated: the functions
+they introduce are taken from the ACL2 world, each when the output calls
+it, as the raw Lisp definition ACL2 itself runs.
+
+### Guards
+
+The JavaScript runs the executable form of every definition: of
+`(mbe :logic l :exec e)` it keeps `e`, and `(ec-call x)` is `x`. That is
+what ACL2's raw Lisp runs when a function's guard holds. ACL2 checks the
+guard on a call from a function whose guards are not verified and uses the
+logical definition when it fails; the demo does not check, so on such a
+call it could compute a different value or signal an error. No theorem
+excludes this. The evidence that it does not happen is the tests above:
+every spec-test command of the conformance subset gets ACL2's verdict.
+The one exception to "the executable form" is `WRT::%SIZE`, which the shim
+defines as its logical form (see the table below).
 
 ## The shims (`shim/`) and why
 
@@ -82,7 +103,7 @@ against ACL2's own output.
 |---|---|---|
 | `num.js` | integers as JS numbers up to 2^53 − 1, BigInt beyond, ratios as normalized BigInt pairs, and every numeric function the books call | JSCL's numbers are JS doubles only; the semantics needs exact i64/v128 integers and rationals (decision D5) |
 | `list.js` | `equal`, `len`, `append`, `acl2-count`, ... as JS loops; `acl2-count` memoized by cons identity | JSCL's `equal`/`append` recurse on `cdr` (small browser stacks); the generated size checks count every step's inputs |
-| `acl2.lisp` | the ACL2 functions the books call that JSCL lacks or gets wrong; `mv`; the extractor's hooks | the books are ACL2, not plain Common Lisp |
+| `acl2.lisp` | the ACL2 functions the books call that JSCL lacks or gets wrong; `mv`; the extractor's hooks; `WRT::%SIZE` as `acl2-count` (its logical form, proved equal in `rt/prelude.lisp`), where the executable form recurses once per element | the books are ACL2, not plain Common Lisp |
 | `rule.lisp` | `%RULE`, the translator's rule tag: identity, or a recorder while the stepper asks for a step's rule chain | W7/W8 |
 
 ## The driver (`driver/`)

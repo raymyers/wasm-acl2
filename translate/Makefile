@@ -42,7 +42,7 @@ ADMIT ?= $(wildcard config/wasm-3.0-admit.lsp)
 TARGET := (assign il2acl2-target (quote (:version "3.0" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)" :style :idiom :witness-file "config/wasm-3.0-witness.lsp" :fragments "il/wasm-3.0.fragments.lsp" :vars "il/wasm-3.0.vars.lsp" :idiom-config "config/wasm-3.0-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)"))))
 TESTS := tests/sem-3.0/t3-numerics-3.0 tests/sem-3.0/t3-simd-3.0 tests/sem-3.0/t3-builtins-3.0 tests/sem-3.0/t5-subtyping-3.0 tests/sem-3.0/t6-instr-typing-3.0 tests/sem-3.0/t0-modes-3.0
 
-.PHONY: il check-il gen check-gen check check-3.0 clean translator spec-data spec probe modes decode admit
+.PHONY: il check-il gen check-gen certify check check-3.0 clean translator spec-data spec probe modes decode admit
 
 il:
 	$(NIX) build ..#wasm3-il --no-link --print-out-paths > .il-out
@@ -81,6 +81,11 @@ check-gen: translator
 	  for f in $$(cd $$d/$(GEN) && ls); do cmp $$d/$(GEN)/$$f $(GEN)/$$f; done; \
 	done; rm -rf .check-gen-1 .check-gen-2
 	@echo "$(GEN)/ is up to date and the translator is deterministic"
+
+# Regenerate and certify the output, without the test books (the demo's
+# Nix build: demo/extract includes the certified books).
+certify: gen
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) $(GEN)/$(BOOK)
 
 # The gate: the IL is the pinned spec's, the output is a deterministic
 # function of it, it certifies, the test books agree with their oracles

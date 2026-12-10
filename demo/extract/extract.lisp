@@ -1,9 +1,11 @@
 ; demo/extract: the build step of the JSCL demo (plan/wasm3-demo §3, W2).
 ;
-; Runs in ACL2's raw Lisp after the portcullis of translate/gen/wasm-3.0, so
-; every form is read with the real W3T/WRT/ACL2 packages. Reads (never
-; writes) the generated books, rt/ and the conformance driver, and writes
-; JSCL-ready Lisp to demo/build/lisp/:
+; Runs in ACL2's raw Lisp after (include-book "wasm3") in
+; translate/gen/wasm-3.0, so every form is read with the real W3T/WRT/ACL2
+; packages, every ACL2 macro can be expanded, and the functions of the FTY
+; types are in the world. Reads (never writes) the generated books, rt/ and
+; the conformance driver, and writes JSCL-ready Lisp to demo/build/lisp/:
+;   00-world.lisp    definitions taken from the ACL2 world (WORLD-CLOSURE)
 ;   NN-<book>.lisp   one file per book, in include order (rt/ first)
 ;   driver.lisp      the named pure helpers of tests/spec/t7-lib-3.0.lisp
 ;   ORDER            the file names, in load order
@@ -83,6 +85,93 @@
                     (write-string " . " o) (emit (cdr tail) o)))
          (write-char #\) o))
         (t (error "unprintable ~S" x))))
+
+;; ------------------------------------------------------ macro expansion
+;; The books are loaded in this image (run.sh includes wasm3), so every
+;; ACL2 macro the bodies use (CASE-MATCH, B*, the FTY accessors, ...) has
+;; its raw Lisp definition here. EXPAND walks a body and expands them,
+;; leaving COMMON-LISP operators and the few forms below alone:
+;;  - (MBE :LOGIC l :EXEC e) -> e, (EC-CALL x) -> x, (MBT x) -> T: the
+;;    executable form, which is what ACL2's raw Lisp runs. The guards are
+;;    not checked (demo/README.md, "Guards").
+;;  - MV, MV-LET, PROG2$, ER, WRT::%RULE: the shim defines them.
+;;  - (OR x1 ... xn), n >= +OR-FLAT+: JSCL nests one scope per argument and
+;;    the decoder has ORs of hundreds of rules, deeper than the JS parsers
+;;    accept (W0 item 3); it becomes the flat chain of FLATTEN (kind :self).
+(defparameter +shim-macros+ '("MV" "MV-LET" "PROG2$" "ER" "%RULE" "INTERN$"))
+(defparameter +or-flat+ 8)
+(defun cl-sym-p (s) (eq (symbol-package s) (find-package "COMMON-LISP")))
+(defun body-split (body)
+  ;; -> (values declarations forms)
+  (let ((decls (loop while (and (consp (car body)) (sym= (caar body) "DECLARE")) collect (pop body))))
+    (values decls body)))
+(defun expand-body (body)
+  (multiple-value-bind (decls forms) (body-split body)
+    (append decls (mapcar #'expand forms))))
+(defun expand-binding (b) (if (consp b) (cons (car b) (mapcar #'expand (cdr b))) b))
+(defun key-arg (x key) (let ((m (member key (cdr x)))) (unless m (error "~S without ~S" (car x) key)) (second m)))
+(defun expand (x)
+  (cond
+    ((atom x) x)
+    ((consp (car x))                    ; ((LAMBDA (v...) body...) args...)
+     (unless (eq (caar x) 'lambda) (error "form in operator position ~S" (car x)))
+     (cons `(lambda ,(second (car x)) ,@(expand-body (cddr (car x)))) (mapcar #'expand (cdr x))))
+    ((not (symbolp (car x))) (error "operator ~S" (car x)))
+    ((eq (car x) 'quote) x)
+    ((eq (car x) 'function) x)
+    ((eq (car x) 'declare) x)
+    ;; std's DEFINE wraps a body in (LET ((__FUNCTION__ 'name)) (DECLARE ...)
+    ;; body), for error messages; unused, it is dropped (the quoted name
+    ;; would also look like a recursive call to the stack rewrite)
+    ((and (eq (car x) 'let) (= (length x) 4) (null (cdr (second x))) (consp (car (second x)))
+          (sym= (car (car (second x))) "__FUNCTION__")
+          (sym= (car (third x)) "DECLARE")
+          (not (occurs (car (car (second x))) (fourth x))))
+     (expand (fourth x)))
+    ((member (car x) '(let let*))
+     `(,(car x) ,(mapcar #'expand-binding (second x)) ,@(expand-body (cddr x))))
+    ((eq (car x) 'lambda) `(lambda ,(second x) ,@(expand-body (cddr x))))
+    ((eq (car x) 'multiple-value-bind)
+     `(multiple-value-bind ,(second x) ,(expand (third x)) ,@(expand-body (cdddr x))))
+    ((eq (car x) 'cond) (cons 'cond (mapcar (lambda (cl) (mapcar #'expand cl)) (cdr x))))
+    ((member (car x) '(case ecase))
+     `(,(car x) ,(expand (second x)) ,@(mapcar (lambda (cl) (cons (car cl) (mapcar #'expand (cdr cl)))) (cddr x))))
+    ((eq (car x) 'the) (expand (third x)))
+    ((member (car x) '(flet labels macrolet symbol-macrolet tagbody block return-from go do do* dolist dotimes loop
+                       multiple-value-call progv catch throw unwind-protect eval-when locally))
+     (error "demo/extract: COMMON-LISP operator ~A in a body (add it to EXPAND)" (car x)))
+    ((and (eq (car x) 'or) (>= (length (cdr x)) +or-flat+))
+     (let ((c (intern "%CHAIN" "WRT")) (xs (mapcar #'expand (cdr x))))
+       (bump "rewrite: long OR -> flat chain")
+       `(let ((,c ,(car xs)))
+          ,@(mapcar (lambda (xi) `(if ,c nil (setq ,c ,xi))) (butlast (cdr xs)))
+          (if ,c ,c ,(car (last xs))))))
+    ((cl-sym-p (car x)) (cons (car x) (mapcar #'expand (cdr x))))
+    ((sym= (car x) "MBE") (expand (key-arg x :exec)))
+    ((sym= (car x) "EC-CALL") (expand (second x)))
+    ((member (symbol-name (car x)) '("MBT" "MBT*") :test #'string=) t)
+    ((sym= (car x) "MV-LET")
+     `(,(car x) ,(second x) ,(expand (third x)) ,@(expand-body (cdddr x))))
+    ((member (symbol-name (car x)) +shim-macros+ :test #'string=)
+     (cons (car x) (mapcar #'expand (cdr x))))
+    ((macro-function (car x))
+     (bump (format nil "macro expanded: ~A" (car x)))
+     (expand (macroexpand-1 x)))
+    (t (cons (car x) (mapcar #'expand (cdr x))))))
+
+;; A macro's uninterned variables (gensyms) get names WRT::%G1, %G2, ... in
+;; order of first occurrence within the defun: printable and deterministic.
+(defun name-gensyms (body)
+  (let ((map nil))
+    (labels ((walk (x)
+               (cond ((consp x) (let ((a (walk (car x)))) (cons a (walk (cdr x)))))
+                     ((and (symbolp x) x (null (symbol-package x)))
+                      (or (cdr (assoc x map))
+                          (let ((n (intern (format nil "%G~D" (1+ (length map))) "WRT")))
+                            (bump "macro gensym named")
+                            (push (cons x n) map) n)))
+                     (t x))))
+      (walk body))))
 
 ;; ------------------------------------------------------ literal rewrite
 ;; JSCL reads 1/2 as a SYMBOL, silently (W0 item 2), and has no integers
@@ -272,6 +361,10 @@
       ((eq (car x) 'if)
        (when (occurs f (second x)) (give-up "call in a test"))
        `(if ,(second x) ,(cx (third x)) ,(cx (fourth x))))
+      ;; (COND (t1 b1) ... ) = (IF t1 b1 (IF ... NIL)) (CASE-MATCH's expansion)
+      ((eq (car x) 'cond)
+       (when (some (lambda (cl) (/= (length cl) 2)) (cdr x)) (give-up "COND clause without one body form"))
+       (cx (reduce (lambda (cl rest) `(if ,(first cl) ,(second cl) ,rest)) (cdr x) :from-end t :initial-value nil)))
       ((eq (car x) 'and)
        (cond ((null (cddr x)) (cx (second x)))
              (t (when (some (lambda (a) (occurs f a)) (butlast (cdr x))) (give-up "call in a non-last AND argument"))
@@ -288,6 +381,10 @@
 
 (defun chain-xform (x f formals acc done val)
   (multiple-value-bind (c clauses kind final) (chain-form x f)
+    (chain-xform-1 c clauses kind final f formals acc done val)))
+
+(defun chain-xform-1 (c clauses kind final f formals acc done val)
+  (progn
     (setq *tail-chain* t)
     (let ((commit (intern (format nil "%COMMIT~D" (incf *commit-count*)) "WRT")))
       (flet ((cx (xi) (clause-xform xi f formals acc done val c commit kind)))
@@ -326,6 +423,21 @@
               `(if (and ,@(butlast (cdr x)))
                    ,(tail-xform (car (last x)) f formals acc done val)
                    ,(leaf nil val done)))))
+    ;; (OR a1 ... an), F only in an: the first non-NIL ai is the value, else
+    ;; an in tail position
+    ((eq (car x) 'or)
+     (cond ((null (cdr x)) (leaf nil val done))
+           ((null (cddr x)) (tail-xform (second x) f formals acc done val))
+           ;; F in an argument before the last: the arguments are the
+           ;; clauses of a chain (kind :self, no final form), each a path to
+           ;; a success value (LIST e) as in CHAIN-XFORM
+           ((some (lambda (a) (occurs f a)) (butlast (cdr x)))
+            (chain-xform-1 (intern "%CHAIN" "WRT") (cdr x) :self nil f formals acc done val))
+           (t (let ((o (intern "%O" "WRT")))
+                (when (member o formals) (give-up "formal %O"))
+                `(let ((,o ,(second x)))
+                   (if ,o ,(leaf o val done)
+                       ,(tail-xform (cons 'or (cddr x)) f formals acc done val)))))))
     ((eq (car x) 'cond)
      (when (some (lambda (cl) (occurs f (car cl))) (cdr x)) (give-up "call in a COND test"))
      (when (some (lambda (cl) (null (cdr cl))) (cdr x)) (give-up "COND clause without body"))
@@ -418,14 +530,16 @@
     (error "malformed defun ~S" (second d)))
   (multiple-value-bind (name formals decls body) (defun-parts d)
     (push name *defined*)
-    (let* ((body (rewrite-literals body))
+    (let* ((body (name-gensyms (mapcar #'expand body)))
+           (body (rewrite-literals body))
            (body (mapcar #'flatten body)))
       `(defun ,name ,formals ,@(strip-xargs decls) ,@body))))
 
 ;; ---------------------------------------------------------- event table
 ;; (EVENT-RULE form) -> list of output forms. Closed: anything else errors.
-(defparameter +event-macros+ '("%TRY-LOGIC" "%TRY-GUARDS" "%TRY-LOGIC-T" "%TRY-GUARDS-T" "%RULE"))
+(defparameter +event-macros+ '("%TRY-LOGIC" "%TRY-GUARDS" "%TRY-LOGIC-T" "%TRY-GUARDS-T" "%TRY-GUARDED-T" "%RULE"))
 
+(defvar *shim* nil)                     ; (package . name) of the shim's definitions
 (defun event-rule (form)
   (let ((h (head form)))
     (bump (format nil "event: ~A" h))
@@ -436,15 +550,25 @@
       ((equal h "INCLUDE-BOOK") nil)
       ;; prover settings and proof-only events
       ((member h '("SET-VERIFY-GUARDS-EAGERNESS" "SET-BOGUS-MUTUAL-RECURSION-OK" "PROGRAM"
-                   "SET-STATE-OK" "DEFTHM" "IN-THEORY" "VERIFY-GUARDS" "VALUE-TRIPLE" "TABLE"
+                   "SET-STATE-OK" "DEFTHM" "DEFTHMD" "IN-THEORY" "VERIFY-GUARDS" "VALUE-TRIPLE" "TABLE"
                    "LOCAL")
                :test #'equal)
        (bump (format nil "dropped: ~A" h)) nil)
+      ;; FTY type definitions: the functions they introduce (recognizers,
+      ;; fixers, constructors, accessors) are taken from the loaded world
+      ;; when the output calls them (WORLD-CLOSURE)
+      ((member h '("DEFFIXTYPE" "DEFFLEXSUM" "DEFLIST" "DEFPROD" "DEFTAGSUM" "DEFTYPES" "DEFOPTION" "DEFALIST")
+               :test #'equal)
+       (unless (eq (symbol-package (car form)) (find-package "FTY")) (error "~S is not an FTY event" (car form)))
+       (bump (format nil "dropped: FTY::~A (functions from the world)" h)) nil)
       ;; guard verification only
       ((equal h "%TRY-GUARDS-T") (bump "dropped: %TRY-GUARDS-T") nil)
       ;; every alternative of the make-event admits the same definition
       ;; (logic or program mode): keep the definition
       ((equal h "%TRY-LOGIC-T") (event-rule (third form)))
+      ;; a function the shim defines itself (WRT::%SIZE: the JS loop)
+      ((and (equal h "DEFUN") (member (cons (printed-package (second form)) (symbol-name (second form))) *shim* :test #'equal))
+       (bump (format nil "dropped: DEFUN ~A (the shim defines it)" (second form))) nil)
       ((equal h "DEFUN") (list (clean-defun form)))
       ((equal h "MUTUAL-RECURSION")
        (list (cons 'progn (mapcar (lambda (d)
@@ -458,6 +582,9 @@
          (error "unknown defmacro ~S" (second form)))
        (bump (format nil "dropped: DEFMACRO ~A" (second form))) nil)
       ;; the signature of the host-call hook; the shim defines the hook
+      ;; (encapsulate nil event...): its events, each through this table
+      ((and (equal h "ENCAPSULATE") (null (second form)))
+       (mapcan #'event-rule (cddr form)))
       ((equal h "ENCAPSULATE")
        (unless (equal (car (car (car (second form)))) (intern "%HOSTCALL-HOOK" "WRT"))
          (error "unknown encapsulate ~S" (second form)))
@@ -497,7 +624,9 @@
                  (unless (member path seen :test #'equal)
                    (push path seen)
                    (dolist (f (read-book path))
-                     (when (equal (head f) "INCLUDE-BOOK")
+                     ;; a library book (:dir :system) is not followed: what the
+                     ;; output calls from it comes from the world (WORLD-CLOSURE)
+                     (when (and (equal (head f) "INCLUDE-BOOK") (not (member :dir f)))
                        (walk (book-path (make-pathname :name nil :type nil :defaults path) (second f)))))
                    (push path order)))))
       (walk root))
@@ -562,6 +691,47 @@
                   (t f)))
           forms))
 
+;; ------------------------------------------------------- world closure
+;; A function the output calls and does not define, that the shim does not
+;; define either (SHIM-NAMES: the DEFUNs and DEFMACROs of the shim files,
+;; by name), and that has a definition in the loaded ACL2 world: its raw
+;; Lisp DEFUN (ACL2's own CLTL-DEF-FROM-NAME), through the same event table.
+;; Repeated until nothing is added. These are the functions of the FTY
+;; types and the library functions they call. COMMON-LISP functions are
+;; never taken (JSCL or the shim's ACL2::<name> provide them).
+(defun shim-names (files)
+  (let ((names nil))
+    (dolist (f files names)
+      (with-open-file (s f)
+        (loop for line = (read-line s nil) while line
+              do (dolist (pre '("(defun " "(defmacro "))
+                   (when (and (> (length line) (length pre)) (string-equal pre line :end2 (length pre)))
+                     (let* ((rest (subseq line (length pre)))
+                            (end (or (position #\Space rest) (length rest)))
+                            (name (string-upcase (subseq rest 0 end)))
+                            (colon (search "::" name)))
+                       (when colon
+                         (push (cons (subseq name 0 colon) (subseq name (+ colon 2))) names))))))))))
+
+(defun calls-of (forms)
+  (let ((*called* nil)) (mapc #'note-defun-calls forms) (mapcar #'car *called*)))
+
+(defun world-closure (forms shim)
+  ;; -> output forms for the world definitions FORMS need, sorted by name
+  (let ((world (acl2::w acl2::*the-live-state*)) (taken nil) (todo forms))
+    (loop while todo
+          do (let ((new nil))
+               (dolist (s (calls-of todo))
+                 (unless (or (member s *defined*) (cl-sym-p s) (keywordp s)
+                             (member (cons (printed-package s) (symbol-name s)) shim :test #'equal))
+                   (let ((def (acl2::cltl-def-from-name s world)))
+                     (when (and def (not (occurs 'acl2::throw-or-attach def)))
+                       (unless (and (equal (head def) "DEFUN") (eq (second def) s)) (error "world definition of ~S: ~S" s def))
+                       (bump "world: definition taken")
+                       (setq new (append (event-rule def) new))))))
+               (setq taken (append new taken) todo new)))
+    (sort taken #'string< :key (lambda (d) (format nil "~A::~A" (printed-package (second d)) (second d))))))
+
 ;; --------------------------------------------------------------- output
 (defun write-forms (path header forms)
   (with-open-file (o path :direction :output :if-exists :supersede)
@@ -576,13 +746,20 @@
 ;; book (W3 item 2), written to OUTDIR/tests/out-name, not in ORDER: a test
 ;; bundle is the semantics plus one of them (two test books may define the
 ;; same name). DATA: list of (in out): ACL2 test data (.lsp) as JSON.
-(defun extract (&key root driver driver-names outdir tests data units)
+(defun extract (&key root driver driver-names outdir tests data units shim)
   (setq *report* nil *defined* nil *called* nil *trmc-done* nil *trmc-left* nil)
+  (setq *shim* (shim-names shim))
   (let* ((books (include-chain root)) (files nil) (k 0)
          (per-book (mapcar (lambda (b) (mapcan #'event-rule (read-book b))) books))
          (driver-forms (and driver (driver-forms driver driver-names)))
-         (test-forms (mapcar (lambda (tst) (driver-forms (second tst) (third tst))) tests)))
-    (setq *mv-fns* (compute-mv-fns (all-defuns (apply #'append driver-forms (append test-forms per-book)))))
+         (test-forms (mapcar (lambda (tst) (driver-forms (second tst) (third tst))) tests))
+         (world-forms (world-closure (apply #'append driver-forms (append test-forms per-book)) *shim*)))
+    (setq *mv-fns* (compute-mv-fns (all-defuns (apply #'append world-forms driver-forms (append test-forms per-book)))))
+    (let ((out (stack-rewrite world-forms)))
+      (mapc #'note-defun-calls out)
+      (bump "world file: output forms" (length out))
+      (write-forms (merge-pathnames "00-world.lisp" outdir) "the ACL2 world (functions of the FTY types and of the libraries)" out)
+      (push "00-world.lisp" files))
     (when tests (ensure-directories-exist (merge-pathnames "tests/" outdir)))
     (loop for tst in tests for forms in test-forms
           do (let ((out (stack-rewrite forms)))

@@ -210,8 +210,8 @@
             '';
 
         # The WASM 3.0 demo page as a static directory (plan/wasm3-demo W9):
-        # regenerates translate/gen/wasm-3.0 from the checked-in IL (`make gen`,
-        # nothing certified but the translator), extracts it, compiles it with
+        # regenerates translate/gen/wasm-3.0 from the checked-in IL and
+        # certifies it (`make certify`), extracts it, compiles it with
         # JSCL and assembles demo/build/web (`make -C demo web`). $out is the
         # site root (index.html, the Worker, jscl.js, wasm3.js, wabt.js).
         wasm3-demo = pkgs.stdenv.mkDerivation {
@@ -247,7 +247,7 @@
             export CERT=$ACL2_SYSTEM_BOOKS/build/cert.pl
             export JSCL_HOME=${jscl}/share/jscl
             export WABT_JS=${wabt-js}/lib/node_modules/wabt
-            make -C translate gen SPEC=3.0 ACL2=$ACL2 CERT=$CERT JOBS=''${NIX_BUILD_CORES:-4}
+            make -C translate certify ACL2=$ACL2 CERT=$CERT JOBS=''${NIX_BUILD_CORES:-4}
             make -C demo web
           '';
           installPhase = ''

@@ -2,7 +2,7 @@
 
 WebAssembly (Wasm) is a compilation target supported by popular languages including C, C++, Go and Rust. Its official formal semantics is written in the SpecTec DSL.
 
-This repository is an agentic port of the Wasm 3.0 semantics from SpecTec into ACL2, extending the [Kestrel Institute's WASM books](https://github.com/acl2/acl2/tree/master/books/kestrel/wasm). The agents were Claude Code and OpenHands, using the Claude Opus 5.5 and Fable 5.2 models. It passes 99.99% of the commands of Wasm's official test suite.
+This repository is an agentic port of the Wasm 3.0 semantics from SpecTec into ACL2. The agents were Claude Code and OpenHands, using the Claude Opus 5.5 and Fable 5.2 models. It passes 99.99% of the commands of Wasm's official test suite.
 
 **LLM-use disclosure**: This is agent-generated code. It has not yet been evaluated by qualified researchers. We invite feedback on improvements, so that this experimental port can be refined into a reusable foundation and contributed to the ACL2 community books.
 
@@ -21,6 +21,7 @@ nix develop
 make -C translate check        # regenerate, check determinism, certify (about 4 min), run the test books
 make -C translate spec-data spec   # the spec-test-3 suite (about an hour)
 make -C engine check            # certify the engine books
+make -C demo check              # build the browser demo and run its tests
 ```
 
 Two records keep certification short and reproducible. `config/wasm-3.0-admit.lsp` says in which form each function certifies (guards verified, logic, program), so that the output states it directly instead of trying alternatives; `make -C translate admit` rewrites it. `config/wasm-3.0-witness.lsp` holds example values for the FTY types.
@@ -35,6 +36,4 @@ The engine's target workload is the workshop talk's slides: `make -C engine slid
 
 ## Browser demo
 
-**Does not build on `main` at present.** The demo's extraction step reads the code shapes of the first style of the 3.0 output, which `main` no longer has; it has not been migrated to the current output. The last working demo is in the `old-phases` branch.
-
-`demo/` runs WASM 3.0 modules in the browser with the generated semantics, compiled to JavaScript through JSCL, and shows each reduction step with the spec rules behind it. Build and checks: [demo/README.md](demo/README.md).
+`demo/` runs WASM 3.0 modules in the browser with the generated semantics, compiled to JavaScript through JSCL, and shows each reduction step with the spec rules behind it. The JavaScript runs the executable definitions without checking guards; the evidence that this gives ACL2's results is testing (`make -C demo check`). Build and checks: [demo/README.md](demo/README.md).

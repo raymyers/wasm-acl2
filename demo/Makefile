@@ -4,8 +4,9 @@
 BUILD   := build
 JSCL_XC ?= jscl-xc
 NODE    ?= node
-# The generated 3.0 semantics (not checked in): `make -C translate check-3.0`
-# or `make -C translate gen SPEC=3.0` regenerates it.
+# The generated 3.0 semantics (not checked in), certified: the extractor
+# includes the books. `make -C translate check` (or `certify`, without the
+# test books) regenerates and certifies it.
 GEN     ?= ../translate/gen/wasm-3.0
 SPECDIR ?= ../translate/tests/spec
 LISP    := $(BUILD)/lisp
@@ -94,15 +95,15 @@ chains: js
 	$(NODE) test/chains.js $(BUILD)
 
 # W4 item 3: the spec-test-3 subset, command by command against ACL2's
-# results-3.0/ (gitignored: `make -C translate spec-data SPEC=3.0` and
-# `make -C translate spec SPEC=3.0`, about 11 min). `conformance` is the whole
+# results-3.0/ (gitignored: `make -C translate spec-data spec`,
+# about an hour). `conformance` is the whole
 # subset (about 25 min, most of it call_indirect, which ACL2 does not finish
 # either); `conformance-quick` (in `check`) leaves call_indirect out.
 CONF_QUICK := i32 i64 f32 f64 memory br_table simd--simd_i32x4_arith simd--simd_lane gc--struct gc--i31 exceptions--try_table
 CONF_ALL   := $(CONF_QUICK) call_indirect
 conformance-data:
 	@for n in $(CONF_ALL); do test -f $(SPECDIR)/results-3.0/$$n.out && test -f $(SPECDIR)/data-3.0/$$n.lsp \
-	  || { echo "conformance: $(SPECDIR)/results-3.0/$$n.out or data-3.0/$$n.lsp missing (make -C translate spec-data spec SPEC=3.0)"; exit 1; }; done
+	  || { echo "conformance: $(SPECDIR)/results-3.0/$$n.out or data-3.0/$$n.lsp missing (make -C translate spec-data spec)"; exit 1; }; done
 conformance: js conformance-data
 	$(NODE) test/conformance.js $(BUILD) $(SPECDIR)/data-3.0 $(SPECDIR)/results-3.0 $(CONF_ALL)
 conformance-quick: js conformance-data

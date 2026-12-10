@@ -44,6 +44,8 @@
         ((null (cdr xs)) `(#j:ACL2N:mul 1 ,(car xs)))
         (t (fold '%mul xs))))
 (defmacro %mul (a b) `(#j:ACL2N:mul ,a ,b))
+;; ACL2's binary function under the macro * (a generated measure names it)
+(defun acl2::binary-* (a b) (#j:ACL2N:mul a b))
 (defmacro acl2::- (a &optional (b nil bp))
   (if bp `(#j:ACL2N:sub ,a ,b) `(#j:ACL2N:neg ,a)))
 (defmacro acl2::/ (a &optional (b nil bp))
@@ -140,13 +142,18 @@
 (defun acl2::member-eq (x l) (#j:ACL2L:memberEq x l))
 (defun acl2::assoc-equal (x l) (#j:ACL2L:assocEqual x l))
 (defun acl2::acl2-count (x) (#j:ACL2L:count x))
-;;; Forms of rt/ that the books gained on 2026-11-16 (wasm3 evidence §6):
+;;; Forms of rt/:
 ;;;  (prog2$ a b)            b, after a
-;;;  (mbe :logic l :exec e)  the logical form (%SIZE: ACL2-COUNT above, which
-;;;                          is already a loop here)
 ;;;  (er hard? ctx str ...)  an error (%LIST-SIZE-OK: a list too large to build)
+;;;  (%size x)               rt/prelude.lisp: (mbe :logic (acl2-count x) :exec
+;;;                          (%size-acc x 0)). The extractor takes the :EXEC
+;;;                          form of every MBE; %SIZE-ACC recurses once per
+;;;                          element, so %SIZE is defined here as the logical
+;;;                          form, the loop above (equal by the book's
+;;;                          %SIZE-ACC-IS-ACL2-COUNT), and the extractor drops
+;;;                          the book's definition.
 (defmacro acl2::prog2$ (a b) `(progn ,a ,b))
-(defmacro acl2::mbe (&key logic exec) (declare (ignore exec)) logic)
+(defun wrt::%size (x) (#j:ACL2L:count x))
 (defmacro acl2::er (kind ctx str &rest args)
   (declare (ignore kind args))
   `(error "ACL2 hard error in ~a: ~a" ,ctx ,str))
