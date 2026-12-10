@@ -101,8 +101,83 @@
   (and (not (equal (fty-base id cx) (typ-base id cx)))
        (list :pred (type-pred id cx))))
 
-; A generated recognizer of today's output, to run for witnesses.
-(defun wit-sym (name cx) (intern$ name (cx-get :witness-pkg cx)))
+;
+; Since the old-style output is gone from the repository, the answers of
+; its recognizers are a record, config/wasm-<v>-witness.lsp (target
+; :witness-file): the values each recognizer accepted, and the recognizers
+; whose guards were verified. A value that is not in the record counts as
+; rejected, so a witness taken from the record is one the recognizer
+; accepted; a type the record does not cover ends in :no-witness. With
+; target :witness-pkg (a package whose recognizers are loaded) the answers
+; are computed and logged, and :witness-out names the file to write them to.
+
+; The recognizer of type NAME: a symbol to run (:witness-pkg), else the
+; name, to look up in the record.
+(defun wit-sym (name cx)
+  (if (cx-get :witness-pkg cx) (intern$ name (cx-get :witness-pkg cx)) name))
+(defun wit-name (pred) (if (symbolp pred) (symbol-name pred) pred))
+
+; (mv accepted state)
+(defun wit-accepts (pred val state)
+  (if (stringp pred)
+      (mv (if (hons-get (hons-copy (cons pred val)) (f-get-global 'il2acl2-witness state)) t nil) state)
+    (mv-let (erp r state)
+      (trans-eval (list pred (list 'quote val)) 'il2acl2-fty state t)
+      (if (and (not erp) (cdr r))
+          (let ((state (f-put-global 'il2acl2-witness-log
+                                     (cons (cons (symbol-name pred) val) (f-get-global 'il2acl2-witness-log state))
+                                     state)))
+            (mv t state))
+        (mv nil state)))))
+
+; (mv verified state): the guards of the recognizer were verified
+(defun wit-compliant (pred state)
+  (if (stringp pred)
+      (mv (if (member-equal pred (f-get-global 'il2acl2-witness-compliant state)) t nil) state)
+    (if (eq (acl2::getpropc pred 'acl2::symbol-class nil (w state)) :common-lisp-compliant)
+        (let ((state (f-put-global 'il2acl2-witness-compliant
+                                   (add-to-set-equal (symbol-name pred) (f-get-global 'il2acl2-witness-compliant state))
+                                   state)))
+          (mv t state))
+      (mv nil state))))
+
+(defun wit-pairs-alist (l acc)
+  (if (endp l) acc (wit-pairs-alist (cdr l) (hons-acons (hons-copy (car l)) t acc))))
+
+; before the types are made: load the record, or start the log
+(defun wit-init (target state)
+  (mv-let (erp rec state)
+    (if (tgt :witness-pkg target) (mv nil nil state)
+      (mv-let (erp objs state) (read-il-file (tgt :witness-file target) state)
+        (mv erp (car objs) state)))
+    (if erp (mv erp state)
+      (let* ((state (f-put-global 'il2acl2-witness (wit-pairs-alist (cadr (member :accepted rec)) nil) state))
+             (state (f-put-global 'il2acl2-witness-compliant (cadr (member :compliant rec)) state))
+             (state (f-put-global 'il2acl2-witness-log nil state)))
+        (mv nil state)))))
+
+(defun wit-print (l ch state)
+  (if (endp l) state
+    (let ((state (fms! " ~x0~%" (list (cons #\0 (car l))) ch state nil)))
+      (wit-print (cdr l) ch state))))
+
+; after: write the log (target :witness-out, with :witness-pkg)
+(defun wit-write (target state)
+  (if (not (and (tgt :witness-pkg target) (tgt :witness-out target))) state
+    (mv-let (ch state) (open-output-channel (tgt :witness-out target) :character state)
+      (let* ((state (princ$ "; GENERATED: the answers of the old-style output's recognizers that the" ch state))
+             (state (newline ch state))
+             (state (princ$ "; FTY types' witnesses were found with (il2acl2/fty.lisp). Do not edit." ch state))
+             (state (newline ch state))
+             (state (princ$ "(:accepted (" ch state))
+             (state (newline ch state))
+             (state (wit-print (remove-duplicates-equal (reverse (f-get-global 'il2acl2-witness-log state))) ch state))
+             (state (princ$ ") :compliant (" ch state))
+             (state (newline ch state))
+             (state (wit-print (reverse (f-get-global 'il2acl2-witness-compliant state)) ch state))
+             (state (princ$ "))" ch state))
+             (state (newline ch state)))
+        (close-output-channel ch state)))))
 
 ; --- Candidate values, for witnesses -------------------------------------
 
@@ -139,10 +214,9 @@
 
 (defun filter-accepted (pred vals state)
   (if (endp vals) (mv nil state)
-    (mv-let (erp r state)
-      (trans-eval (list pred (list 'quote (car vals))) 'il2acl2-fty state t)
+    (mv-let (ok state) (wit-accepts pred (car vals) state)
       (mv-let (rest state) (filter-accepted pred (cdr vals) state)
-        (mv (if (and (not erp) (cdr r)) (cons (car vals) rest) rest) state)))))
+        (mv (if ok (cons (car vals) rest) rest) state)))))
 
 (defun typ-has-params (id cx)
   (mv-let (ps more) (def-parts (typ-form id cx))
@@ -235,10 +309,10 @@
 
 ; The first candidate the generated predicate accepts: (mv found value state).
 (defun first-accepted (pred args vals state)
+  (declare (irrelevant args))
   (if (endp vals) (mv nil nil state)
-    (mv-let (erp r state)
-      (trans-eval (list* pred (list 'quote (car vals)) args) 'il2acl2-fty state t)
-      (if (and (not erp) (cdr r))
+    (mv-let (ok state) (wit-accepts pred (car vals) state)
+      (if ok
           (mv t (car vals) state)
         (first-accepted pred args (cdr vals) state)))))
 
@@ -542,15 +616,12 @@
       (declare (ignore memo))
       (mv-let (found wit state)
         (first-accepted (wit-sym (tbl-name :typ (car ids) cx) cx) nil vs state)
+       (mv-let (compliant state) (wit-compliant (wit-sym (tbl-name :typ (car ids) cx) cx) state)
         (mv-let (evs errs state) (leaves-events (cdr ids) cx state)
-          (cond (found (mv (append (leaf-events (car ids) wit
-                                                (eq (acl2::getpropc (wit-sym (tbl-name :typ (car ids) cx) cx)
-                                                                    'acl2::symbol-class nil (w state))
-                                                    :common-lisp-compliant)
-                                                cx)
+          (cond (found (mv (append (leaf-events (car ids) wit compliant cx)
                                    evs)
                            errs state))
-                (t (mv evs (cons (list :no-leaf-witness (car ids)) errs) state))))))))
+                (t (mv evs (cons (list :no-leaf-witness (car ids)) errs) state)))))))))
 
 (defun list-event (spec cx)
   (list (ftysym "DEFLIST") (fsym (spec-name spec cx))
@@ -1119,8 +1190,11 @@
 (defun unverified-leaves (ids cx state)
   ;; the leaves whose generated recognizer (today's twin) has unverified guards
   (cond ((endp ids) nil)
-        ((eq (acl2::getpropc (wit-sym (tbl-name :typ (car ids) cx) cx) 'acl2::symbol-class nil (w state))
-             :common-lisp-compliant)
+        ((let ((pred (wit-sym (tbl-name :typ (car ids) cx) cx)))
+           ;; (no log here: LEAVES-EVENTS asks, and logs, for every leaf)
+           (if (stringp pred)
+               (member-equal pred (f-get-global 'il2acl2-witness-compliant state))
+             (eq (acl2::getpropc pred 'acl2::symbol-class nil (w state)) :common-lisp-compliant)))
          (unverified-leaves (cdr ids) cx state))
         (t (cons (car ids) (unverified-leaves (cdr ids) cx state)))))
 
@@ -2160,4 +2234,8 @@
         (if erp (mv erp state)
           (mv-let (erp icfg state) (read-list-file (tgt :idiom-config target) state)
             (if erp (mv erp state)
-              (fty-idiom-2 target frags vars icfg state))))))))
+              (mv-let (erp state) (wit-init target state)
+                (if erp (mv erp state)
+                  (mv-let (erp state) (fty-idiom-2 target frags vars icfg state)
+                    (if erp (mv erp state)
+                      (let ((state (wit-write target state))) (mv nil state)))))))))))))

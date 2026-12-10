@@ -48,7 +48,13 @@ GEN    := gen/wasm-$(SPEC)-idiom
 # in the form that certifies; ADMIT= (empty) emits every event with its
 # attempts (%TRY-GUARDED-T ...), which is slow and is how the record is made.
 ADMIT ?= $(wildcard config/wasm-$(SPEC)-admit.lsp)
-STYLE_FIELD := :style :idiom :witness-pkg "W$(SPEC_MAJOR)T" :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)")
+# WITNESS=record: find the FTY types' witnesses with the old-style output's
+# recognizers (gen/wasm-<v>/, package W<major>T, certified) and write the
+# answers to config/wasm-<v>-witness.lsp; otherwise the answers are read
+# from that file and the old-style output is not needed.
+WITNESS ?=
+WITNESS_FIELD := $(if $(filter record,$(WITNESS)),:witness-pkg "W$(SPEC_MAJOR)T" :witness-out "config/wasm-$(SPEC)-witness.lsp",:witness-file "config/wasm-$(SPEC)-witness.lsp")
+STYLE_FIELD := :style :idiom $(WITNESS_FIELD) :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)")
 else
 PKG    := W$(SPEC_MAJOR)T
 GEN    := gen/wasm-$(SPEC)
@@ -92,9 +98,13 @@ translator:
 gen: translator
 	mkdir -p $(GEN)
 ifeq ($(STYLE),idiom)
-	@test -f gen/wasm-$(SPEC)/$(BOOK).lisp || { echo "make gen STYLE=idiom: needs today's output for witnesses; run make gen SPEC=$(SPEC) first"; exit 1; }
+ifeq ($(WITNESS),record)
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-$(SPEC)/$(BOOK)
 	{ echo '$(TARGET)'; echo '(include-book "gen/wasm-$(SPEC)/$(BOOK)")'; cat il2acl2/run-idiom.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
+else
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) rt/builtins-$(SPEC)
+	{ echo '$(TARGET)'; echo '(include-book "rt/builtins-$(SPEC)")'; cat il2acl2/run-idiom.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
+endif
 else
 	{ echo '$(TARGET)'; cat il2acl2/run.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
 endif
