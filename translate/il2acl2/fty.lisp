@@ -31,10 +31,8 @@
 ; A field FTY cannot type (a type with arguments: num_(numtype)) is left
 ; untyped and checked, with the case's premises, by a :REQUIRE that the
 ; translator's compiler writes (CREC, CPREMS). A case with a :REQUIRE needs a
-; witness, and so does a leaf: a value found by running the generated
-; recognizers of today's output (package W<major>T, the target's
-; :witness-pkg; same definitions as the idiom output's), on candidates built
-; from the IL. Calls in the output go to the idiom output's functions.
+; witness, and so does a leaf: a value read from the witness record
+; (Witnesses, below).
 (in-package "IL2ACL2")
 (include-book "emit")
 (program)
@@ -101,220 +99,47 @@
   (and (not (equal (fty-base id cx) (typ-base id cx)))
        (list :pred (type-pred id cx))))
 
+
+; --- Witnesses -------------------------------------------------------------
 ;
-; Since the old-style output is gone from the repository, the answers of
-; its recognizers are a record, config/wasm-<v>-witness.lsp (target
-; :witness-file): the values each recognizer accepted, and the recognizers
-; whose guards were verified. A value that is not in the record counts as
-; rejected, so a witness taken from the record is one the recognizer
-; accepted; a type the record does not cover ends in :no-witness. With
-; target :witness-pkg (a package whose recognizers are loaded) the answers
-; are computed and logged, and :witness-out names the file to write them to.
+; The witnesses are a record, config/wasm-<v>-witness.lsp (target
+; :witness-file), kept by hand:
+;   (:witnesses ((key . value) ...) :compliant (recognizer-name ...))
+; with the keys
+;   (:leaf "id")            a leaf type (IL name)
+;   (:case "PRED" "tag")    a variant case with a :REQUIRE, of the type whose
+;                           recognizer is PRED
+;   (:rec "id")             a record type with a :REQUIRE
+; and :compliant the leaf recognizers whose guards are verified (the others
+; get the guard-T wrapper NAME-P/FTY). A type or case the record does not
+; cover ends in :no-witness; add an entry for it. A wrong entry cannot give
+; a wrong type: FTY proves, when the output is certified, that the witness
+; satisfies the recognizer, and verifies the guards of what it defines.
 
-; The recognizer of type NAME: a symbol to run (:witness-pkg), else the
-; name, to look up in the record.
-(defun wit-sym (name cx)
-  (if (cx-get :witness-pkg cx) (intern$ name (cx-get :witness-pkg cx)) name))
-(defun wit-name (pred) (if (symbolp pred) (symbol-name pred) pred))
+; (mv found value state)
+(defun wit-lookup (key state)
+  (let ((hit (hons-get key (f-get-global 'il2acl2-witness state))))
+    (mv (consp hit) (cdr hit) state)))
 
-; (mv accepted state)
-(defun wit-accepts (pred val state)
-  (if (stringp pred)
-      (mv (if (hons-get (hons-copy (cons pred val)) (f-get-global 'il2acl2-witness state)) t nil) state)
-    (mv-let (erp r state)
-      (trans-eval (list pred (list 'quote val)) 'il2acl2-fty state t)
-      (if (and (not erp) (cdr r))
-          (let ((state (f-put-global 'il2acl2-witness-log
-                                     (cons (cons (symbol-name pred) val) (f-get-global 'il2acl2-witness-log state))
-                                     state)))
-            (mv t state))
-        (mv nil state)))))
-
-; (mv verified state): the guards of the recognizer were verified
 (defun wit-compliant (pred state)
-  (if (stringp pred)
-      (mv (if (member-equal pred (f-get-global 'il2acl2-witness-compliant state)) t nil) state)
-    (if (eq (acl2::getpropc pred 'acl2::symbol-class nil (w state)) :common-lisp-compliant)
-        (let ((state (f-put-global 'il2acl2-witness-compliant
-                                   (add-to-set-equal (symbol-name pred) (f-get-global 'il2acl2-witness-compliant state))
-                                   state)))
-          (mv t state))
-      (mv nil state))))
+  (if (member-equal pred (f-get-global 'il2acl2-witness-compliant state)) t nil))
 
 (defun wit-pairs-alist (l acc)
-  (if (endp l) acc (wit-pairs-alist (cdr l) (hons-acons (hons-copy (car l)) t acc))))
+  (if (endp l) acc (wit-pairs-alist (cdr l) (hons-acons (hons-copy (car (car l))) (cdr (car l)) acc))))
 
-; before the types are made: load the record, or start the log
+; before the types are made: load the record
 (defun wit-init (target state)
-  (mv-let (erp rec state)
-    (if (tgt :witness-pkg target) (mv nil nil state)
-      (mv-let (erp objs state) (read-il-file (tgt :witness-file target) state)
-        (mv erp (car objs) state)))
+  (mv-let (erp objs state) (read-il-file (tgt :witness-file target) state)
     (if erp (mv erp state)
-      (let* ((state (f-put-global 'il2acl2-witness (wit-pairs-alist (cadr (member :accepted rec)) nil) state))
-             (state (f-put-global 'il2acl2-witness-compliant (cadr (member :compliant rec)) state))
-             (state (f-put-global 'il2acl2-witness-log nil state)))
+      (let* ((rec (car objs))
+             (state (f-put-global 'il2acl2-witness (wit-pairs-alist (cadr (member :witnesses rec)) nil) state))
+             (state (f-put-global 'il2acl2-witness-compliant (cadr (member :compliant rec)) state)))
         (mv nil state)))))
-
-(defun wit-print (l ch state)
-  (if (endp l) state
-    (let ((state (fms! " ~x0~%" (list (cons #\0 (car l))) ch state nil)))
-      (wit-print (cdr l) ch state))))
-
-; after: write the log (target :witness-out, with :witness-pkg)
-(defun wit-write (target state)
-  (if (not (and (tgt :witness-pkg target) (tgt :witness-out target))) state
-    (mv-let (ch state) (open-output-channel (tgt :witness-out target) :character state)
-      (let* ((state (princ$ "; GENERATED: the answers of the old-style output's recognizers that the" ch state))
-             (state (newline ch state))
-             (state (princ$ "; FTY types' witnesses were found with (il2acl2/fty.lisp). Do not edit." ch state))
-             (state (newline ch state))
-             (state (princ$ "(:accepted (" ch state))
-             (state (newline ch state))
-             (state (wit-print (remove-duplicates-equal (reverse (f-get-global 'il2acl2-witness-log state))) ch state))
-             (state (princ$ ") :compliant (" ch state))
-             (state (newline ch state))
-             (state (wit-print (reverse (f-get-global 'il2acl2-witness-compliant state)) ch state))
-             (state (princ$ "))" ch state))
-             (state (newline ch state)))
-        (close-output-channel ch state)))))
-
-; --- Candidate values, for witnesses -------------------------------------
-
-(defun take-n (n l) (if (or (zp n) (endp l)) nil (cons (car l) (take-n (1- n) (cdr l)))))
-
-(defun singletons (l) (if (endp l) nil (cons (list (car l)) (singletons (cdr l)))))
-
-(defun cons-each (x ls) (if (endp ls) nil (cons (cons x (car ls)) (cons-each x (cdr ls)))))
-
-; All tuples with one element from each list, the first CAP of them,
-; varying the last position fastest.
-(defun product1 (xs rest cap)
-  (if (or (endp xs) (zp cap)) nil
-    (let ((here (take-n cap (cons-each (car xs) rest))))
-      (append here (product1 (cdr xs) rest (- cap (len here)))))))
-
-(defun product (lists cap)
-  (if (endp lists) (list nil)
-    (product1 (car lists) (product (cdr lists) cap) cap)))
-
-(defun struct-value (fs vals)
-  (if (endp fs) nil
-    (cons (cons (tag-kw (second (car fs))) (car vals)) (struct-value (cdr fs) (cdr vals)))))
-
-(defun cands-struct (fs tuples)
-  (if (endp tuples) nil
-    (cons (cons :%rec (struct-value fs (car tuples))) (cands-struct fs (cdr tuples)))))
-
-;  Candidates per type: products are cut at *PRODUCT-CAP* before a type's
-;  generated recognizer filters them (a type without parameters), and at
-;  *CAND-CAP* after. MEMO: alist type id -> its candidates.
-(defconst *cand-cap* 12)
-(defconst *product-cap* 400)
-
-(defun filter-accepted (pred vals state)
-  (if (endp vals) (mv nil state)
-    (mv-let (ok state) (wit-accepts pred (car vals) state)
-      (mv-let (rest state) (filter-accepted pred (cdr vals) state)
-        (mv (if ok (cons (car vals) rest) rest) state)))))
 
 (defun typ-has-params (id cx)
   (mv-let (ps more) (def-parts (typ-form id cx))
     (declare (ignore more))
     (consp ps)))
-
-(mutual-recursion
- (defun cands (ty d memo cx state)
-   ;; (mv vals memo state)
-   (cond ((atom-is ty "BOOL") (mv '(nil t) memo state))
-         ((atom-is ty "NAT") (mv '(0 1 2 4 8 16 32 64) memo state))
-         ((atom-is ty "INT") (mv '(0 1) memo state))
-         ((atom-is ty "RAT") (mv '(0) memo state))
-         ((atom-is ty "TEXT") (mv '("") memo state))
-         ((is ty "VAR")
-          (if (or (member-equal (second ty) (cx-get :tparams cx))
-                  (null (typ-form (second ty) cx)))      ; a type parameter
-              (mv '(0) memo state)
-            (cands-typ (second ty) d memo cx state)))
-         ((is ty "TUP")
-          (mv-let (ls memo state) (cands-binds (cdr ty) d memo cx state)
-            (mv (product ls *product-cap*) memo state)))
-         ((nodep ty "ITER" 2)
-          (if (zp d) (mv (list nil) memo state)
-            (mv-let (ec memo state) (cands (second ty) (1- d) memo cx state)
-              (let ((ec (take-n 3 ec)) (it (third ty)))
-                (mv (cond ((atom-is it "LIST1") (singletons ec))
-                          ((atom-is it "OPT") (cons nil (singletons ec)))
-                          ((atom-is it "LIST")    ; lengths a premise may ask for (16 lanes)
-                           (append (cons nil (singletons ec))
-                                   (and (consp ec)
-                                        (list (make-list 2 :initial-element (car ec))
-                                              (make-list 4 :initial-element (car ec))
-                                              (make-list 8 :initial-element (car ec))
-                                              (make-list 16 :initial-element (car ec))))))
-                          (t (list nil)))
-                    memo state)))))
-         (t (mv nil memo state))))
- (defun cands-binds (bs d memo cx state)
-   (if (endp bs) (mv nil memo state)
-     (mv-let (v memo state) (cands (third (car bs)) d memo cx state)
-       (mv-let (rest memo state) (cands-binds (cdr bs) d memo cx state)
-         (mv (cons v rest) memo state)))))
- (defun cands-typ (id d memo cx state)
-   (let ((hit (assoc-equal id memo)))
-     (cond (hit (mv (cdr hit) memo state))
-           ((zp d) (mv nil memo state))
-           (t (mv-let (vs memo state) (cands-insts (cddr (typ-form id cx)) (1- d) memo cx state)
-                (mv-let (vs state)
-                  (if (typ-has-params id cx) (mv vs state)
-                    (filter-accepted (wit-sym (tbl-name :typ id cx) cx) vs state))
-                  (let ((vs (take-n *cand-cap* vs)))
-                    (mv vs (acons id vs memo) state))))))))
- (defun cands-insts (xs d memo cx state)
-   (cond ((endp xs) (mv nil memo state))
-         ((is (car xs) "INST")
-          (mv-let (v memo state) (cands-deftyp (car (last (car xs))) d memo cx state)
-            (mv-let (rest memo state) (cands-insts (cdr xs) d memo cx state)
-              (mv (append v rest) memo state))))
-         (t (cands-insts (cdr xs) d memo cx state))))
- (defun cands-deftyp (dt d memo cx state)
-   (cond ((nodep dt "ALIAS" 1) (cands (second dt) (1+ d) memo cx state)) ; an alias costs no depth
-         ((is dt "STRUCT")
-          (mv-let (ls memo state) (cands-fields (cdr dt) d memo cx state)
-            (mv (cands-struct (cdr dt) (product ls *product-cap*)) memo state)))
-         ((is dt "VARIANT") (cands-cases (cdr dt) d memo cx state))
-         (t (mv nil memo state))))
- (defun cands-fields (fs d memo cx state)
-   (if (endp fs) (mv nil memo state)
-     (mv-let (v memo state) (cands (third (car fs)) d memo cx state)
-       (mv-let (rest memo state) (cands-fields (cdr fs) d memo cx state)
-         (mv (cons v rest) memo state)))))
- (defun cands-cases (cs d memo cx state)
-   (if (endp cs) (mv nil memo state)
-     (let* ((c (car cs)) (m (second c)) (ty (third c)))
-       (mv-let (comps memo state)
-         (if (is ty "TUP")
-             (mv-let (ls memo state) (cands-binds (cdr ty) d memo cx state)
-               (mv (product ls *product-cap*) memo state))
-           (mv-let (vs memo state) (cands ty d memo cx state)
-             (mv (singletons vs) memo state)))
-         (mv-let (rest memo state) (cands-cases (cdr cs) d memo cx state)
-           (mv (append (cond ((not (atom-free-p m)) (cons-each (tag-kw m) comps))
-                             ;; an elided newtype is its one component; several
-                             ;; components are the bare list
-                             ((and (is ty "TUP") (consp (cdr ty)) (consp (cddr ty))) comps)
-                             (t (strip-cars comps)))
-                       rest)
-               memo state)))))))
-
-; The first candidate the generated predicate accepts: (mv found value state).
-(defun first-accepted (pred args vals state)
-  (declare (irrelevant args))
-  (if (endp vals) (mv nil nil state)
-    (mv-let (ok state) (wit-accepts pred (car vals) state)
-      (if ok
-          (mv t (car vals) state)
-        (first-accepted pred args (cdr vals) state)))))
 
 ; --- Field types ---------------------------------------------------------
 ;
@@ -434,15 +259,6 @@
         (declare (ignore env2))
         (mv (build-steps (append tests psteps) t) cx)))))
 
-(defun field-cands (fs cx state)
-  ;; candidate values per field; a field of a named type keeps only values
-  ;; its generated recognizer accepts
-  (if (endp fs) (mv nil state)
-    (mv-let (vs memo state) (cands (fourth (car fs)) 4 nil cx state)
-      (declare (ignore memo))
-      (mv-let (rest state) (field-cands (cdr fs) cx state)
-        (mv (cons vs rest) state)))))
-
 ;  FTY verifies the guards of the functions it defines, and some generated
 ;  recognizers are not guard-verified: every call to a function other than a
 ;  primitive with guard T goes through EC-CALL (logically the identity).
@@ -528,15 +344,11 @@
           (mv nil nil (list (list :macro-in-require m macros)) cx state)
       (if (equal req t)
           (mv (list (tag-kw m) (fty-fields fs t nil cx)) (strip-cadrs-of fs) nil cx state)
-        (mv-let (fcands state) (field-cands fs cx state)
-          (mv-let (found wit state)
-            (first-accepted pred nil (if (eq form :bare) (product fcands 5000)
-                                       (cons-each (tag-kw m) (product fcands 5000)))
-                            state)
-            (if (not found)
-                (mv nil nil (list (list :no-witness m)) cx state)
-              (mv (list (tag-kw m) (fty-fields fs req (if (eq form :bare) wit (cdr wit)) cx) :require req)
-                  (strip-cadrs-of fs) nil cx state))))))))))
+        (mv-let (found wit state) (wit-lookup (list :case pred m) state)
+          (if (not found)
+              (mv nil nil (list (list :no-witness pred m)) cx state)
+            (mv (list (tag-kw m) (fty-fields fs req (if (eq form :bare) wit (cdr wit)) cx) :require req)
+                (strip-cadrs-of fs) nil cx state)))))))))
 
 (defun fty-cases (cs pred grp cx state)
   (if (endp cs) (mv nil nil nil cx state)
@@ -612,16 +424,13 @@
 ; (mv events errs state)
 (defun leaves-events (ids cx state)
   (if (endp ids) (mv nil nil state)
-    (mv-let (vs memo state) (cands-typ (car ids) 5 nil cx state)
-      (declare (ignore memo))
-      (mv-let (found wit state)
-        (first-accepted (wit-sym (tbl-name :typ (car ids) cx) cx) nil vs state)
-       (mv-let (compliant state) (wit-compliant (wit-sym (tbl-name :typ (car ids) cx) cx) state)
+    (mv-let (found wit state) (wit-lookup (list :leaf (car ids)) state)
+      (let ((compliant (wit-compliant (tbl-name :typ (car ids) cx) state)))
         (mv-let (evs errs state) (leaves-events (cdr ids) cx state)
           (cond (found (mv (append (leaf-events (car ids) wit compliant cx)
                                    evs)
                            errs state))
-                (t (mv evs (cons (list :no-leaf-witness (car ids)) errs) state)))))))))
+                (t (mv evs (cons (list :no-leaf-witness (car ids)) errs) state))))))))
 
 (defun list-event (spec cx)
   (list (ftysym "DEFLIST") (fsym (spec-name spec cx))
@@ -708,7 +517,7 @@
           (rec-ctor (cdr ilfs) (cdr fs)))))
 
 ; (mv event specs errs cx state): a record type as a one-product defflexsum.
-(defun fty-rec (id ilfs pred grp cx state)
+(defun fty-rec (id ilfs grp cx state)
   (let* ((fs (rec-fields ilfs grp cx))
          (x (xvar)) (name (fty-base id cx)))
     (mv-let (tests cx) (dep-tests fs nil cx)
@@ -716,8 +525,7 @@
         (if macros (mv nil nil (list (list :macro-in-require id macros)) cx state)
           (mv-let (wit-ok wit state)
             (if (equal req t) (mv t nil state)
-              (mv-let (fcands state) (field-cands fs cx state)
-                (first-accepted pred nil (cands-struct ilfs (product fcands 5000)) state)))
+              (wit-lookup (list :rec id) state))
             (if (not wit-ok) (mv nil nil (list (list :no-witness id)) cx state)
               (let* ((flexfs (rec-flex-fields fs 1 cx))
                      (flexfs (if (equal req t) flexfs
@@ -765,11 +573,11 @@
 (defun fty-group-1 (ids grp cx state)
   (if (endp ids) (mv nil nil nil cx state)
     (let* ((id (car ids))
-           (pred (wit-sym (tbl-name :typ id cx) cx))
+           (pred (tbl-name :typ id cx))    ; the witness key of a case
            (dt (typ-deftyp id cx)))
       (mv-let (ev specs errs cx state)
         (case (typ-kind id cx)
-          (:rec (fty-rec id (cdr dt) pred grp cx state))
+          (:rec (fty-rec id (cdr dt) grp cx state))
           (:prod (mv-let (p specs errs cx state) (fty-case-form (cadr dt) :bare pred grp cx state)
                    (mv (and p (list* (ftysym "DEFPROD") (fsym (fty-base id cx)) (second p)
                                      :layout :list :xvar (xvar) (append (pred-opt id cx) (cddr p))))
@@ -1190,11 +998,7 @@
 (defun unverified-leaves (ids cx state)
   ;; the leaves whose generated recognizer (today's twin) has unverified guards
   (cond ((endp ids) nil)
-        ((let ((pred (wit-sym (tbl-name :typ (car ids) cx) cx)))
-           ;; (no log here: LEAVES-EVENTS asks, and logs, for every leaf)
-           (if (stringp pred)
-               (member-equal pred (f-get-global 'il2acl2-witness-compliant state))
-             (eq (acl2::getpropc pred 'acl2::symbol-class nil (w state)) :common-lisp-compliant)))
+        ((wit-compliant (tbl-name :typ (car ids) cx) state)
          (unverified-leaves (cdr ids) cx state))
         (t (cons (car ids) (unverified-leaves (cdr ids) cx state)))))
 
@@ -1594,7 +1398,7 @@
 ;
 ; Runs after the main translator's phase 1 (emit.lisp), which left the parts
 ; in state global IL2ACL2-GEN. The target has the main run's fields and
-; :witness-pkg (today's package, loaded), :fragments, :vars and
+; :witness-file, :fragments, :vars and
 ; :idiom-config (files). The FTY events of each unit (a syntax definition or
 ; a recursive group) go into the part at the unit's IL position, in the
 ; package of the generated code:
@@ -2159,13 +1963,12 @@
          (imports (set-difference-eq (idiom-imports) main-clash))
          (cx (third prep))
          (cx (acons :fty-import-names (symbol-name-lst imports) cx))
-         (cx (acons :witness-pkg (tgt :witness-pkg target)
-                    (acons :fty-fragments frags
+         (cx (acons :fty-fragments frags
                            (acons :fty-vars (vars-alist vars nil)
                                   (acons :idiom-config icfg
                                          (acons :fty-want-lists
                                                 (fn-types-list-ids (cadr (member :fn-types g)) nil)
-                                                cx))))))
+                                                cx)))))
          (cx (cx-put :fty-vars (fty-alias-vars (strip-cars (cx-get :typ-defs cx))
                                                (cx-get :fty-vars cx) cx)
                      cx)))
@@ -2237,5 +2040,4 @@
               (mv-let (erp state) (wit-init target state)
                 (if erp (mv erp state)
                   (mv-let (erp state) (fty-idiom-2 target frags vars icfg state)
-                    (if erp (mv erp state)
-                      (let ((state (wit-write target state))) (mv nil state)))))))))))))
+                    (mv erp state)))))))))))

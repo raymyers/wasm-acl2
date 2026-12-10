@@ -24,7 +24,7 @@ make -C engine check            # certify the engine books
 make -C demo check              # build the browser demo and run its tests
 ```
 
-Two records keep certification short and reproducible. `config/wasm-3.0-admit.lsp` says in which form each function certifies (guards verified, logic, program), so that the output states it directly instead of trying alternatives; `make -C translate admit` rewrites it. `config/wasm-3.0-witness.lsp` holds example values for the FTY types.
+Two records keep certification short and reproducible. `config/wasm-3.0-admit.lsp` says in which form each function certifies (guards verified, logic, program), so that the output states it directly instead of trying alternatives; `make -C translate admit` rewrites it. `config/wasm-3.0-witness.lsp` holds an example value for each FTY type that needs one; it is kept by hand, and ACL2 checks each value when the output is certified.
 
 Plan and notes, with the measurements behind the numbers: [wasm3-translation-refactor](plan/wasm3-translation-refactor/plan.md).
 
