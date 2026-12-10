@@ -24,7 +24,9 @@
 - **The generator no longer needs the old output.** It asked the old output's recognizers which example values a type accepts; the answers are now a checked-in record, `config/wasm-3.0-witness.lsp`. Output byte-identical to before (after the package rename); generation takes 8 s.
 - **Each function is written in the form that certifies.** `config/wasm-3.0-admit.lsp` records, per function, guards verified / logic / program and the measure that worked; `make -C translate admit` rewrites it (about 15 min). Certification: 601 → 229 CPU s.
 - **Measured on the consolidated output:** 1,761 functions, 743 guards verified, 916 logic, 102 program; 37,998 lines; official suite 64,013 of 64,018, per-script results identical to the run before the consolidation (1 h 01 min, 6 jobs).
-- **Not migrated yet:** `engine/` and `demo/` (see the README).
+- **`engine/` migrated (2026-12-10).** `make -C engine check` passes on the consolidated output: 37 books, no `skip-proofs`, no `defaxiom`; the statements of T1, T2, T3 are unchanged. Under them, the input hypothesis `config-shape-p` now asks for the store's ten fields in the specification's order (the typed accessors read by position), where it asked only that each be present. `make -C engine slides`: all 7 slides identical to V8, T3's hypotheses hold for all 12 runs.
+- **Engine speed, measured on the slides (7 slides, sum of the per-slide times):** 1,854 ms on the old-style output (2026-11-18); 11,312 ms on the consolidated output as migrated; 3,504 ms with the type checks of store, frame and module instance memoized (`engine/run.lisp`). The typed accessors have their type as guard, and the engine applies the rules through `ec-call`, so each rule application checks its store and frame.
+- **Not migrated:** `demo/` (its extraction reads the old output's code shapes; see the README).
 
 ## Current state
 

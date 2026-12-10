@@ -111,3 +111,12 @@
                   :do-not-induct t)))
 
 (in-theory (disable engine-steps))
+
+; The spec's typed accessors (STORE->FUNCS, FRAME->LOCALS, ...) have their
+; type as guard, and the machines call the rules through EC-CALL: each call
+; checks its store or frame again. The same store and frame come back step
+; after step, so the three checks are memoized. Measured on the slides
+; (make slides, 7 slides, 2026-12-10): 11,312 ms without, 3,504 ms with (1,854 ms on the old-style output).
+(memoize 'w3t::store-p)
+(memoize 'w3t::frame-p)
+(memoize 'w3t::moduleinst-p)

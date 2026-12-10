@@ -20,8 +20,7 @@ The repository holds the WebAssembly 3.0 semantics generated from SpecTec, under
 nix develop
 make -C translate check        # regenerate, check determinism, certify (about 4 min), run the test books
 make -C translate spec-data spec   # the spec-test-3 suite (about an hour)
-make -C engine check
-make -C demo all check
+make -C engine check            # certify the engine books
 ```
 
 Two records keep certification short and reproducible. `config/wasm-3.0-admit.lsp` says in which form each function certifies (guards verified, logic, program), so that the output states it directly instead of trying alternatives; `make -C translate admit` rewrites it. `config/wasm-3.0-witness.lsp` holds example values for the FTY types.
@@ -35,5 +34,7 @@ Plan and notes, with the measurements behind the numbers: [wasm3-translation-ref
 The engine's target workload is the workshop talk's slides: `make -C engine slides` renders them with a bitmap renderer and compares each slide with V8, inside the theorem, and [engine/tex/](engine/tex/README.md) runs TeX (`tex.wasm`) to typeset the deck (not part of `check`; outside the theorem, since TeX calls host functions). The LaTeX source of the talk is `latex-slides/`.
 
 ## Browser demo
+
+**Does not build on `main` at present.** The demo's extraction step reads the code shapes of the first style of the 3.0 output, which `main` no longer has; it has not been migrated to the current output. The last working demo is in the `old-phases` branch.
 
 `demo/` runs WASM 3.0 modules in the browser with the generated semantics, compiled to JavaScript through JSCL, and shows each reduction step with the spec rules behind it. Build and checks: [demo/README.md](demo/README.md).
