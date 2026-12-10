@@ -84,22 +84,22 @@
            (equal (mod (ifix (car want)) (expt 2 (lane-bits lt))) (car got)))
          (lanes-ok (cdr want) (cdr got) lt))))
 
-(defun ref-kind (got) (and (consp got) (car got)))
+(defun got-ref-kind (got) (and (consp got) (car got)))
 
 (defun ref-ok (k x got)
   ;; expected reference (K X), e.g. (:FUNCREF :ANY), (:EXTERNREF 3), (:ANYREF :NULL)
   (cond ((eq x :null) (equal got '(:ref.null_addr)))
         ((eq k :externref)
-         (and (eq (ref-kind got) :ref.extern)
+         (and (eq (got-ref-kind got) :ref.extern)
               (or (eq x :any) (equal (cadr got) (list :ref.host_addr x)))))
         ((eq k :hostref) (equal got (list :ref.host_addr x)))
-        ((eq k :funcref) (eq (ref-kind got) :ref.func_addr))     ; (:FUNCREF 0) from wabt: any function
-        ((eq k :i31ref) (eq (ref-kind got) :ref.i31_num))
-        ((eq k :structref) (eq (ref-kind got) :ref.struct_addr))
-        ((eq k :arrayref) (eq (ref-kind got) :ref.array_addr))
-        ((eq k :exnref) (eq (ref-kind got) :ref.exn_addr))
-        ((eq k :eqref) (member-eq (ref-kind got) '(:ref.i31_num :ref.struct_addr :ref.array_addr)))
-        ((eq k :anyref) (member-eq (ref-kind got) '(:ref.i31_num :ref.struct_addr :ref.array_addr :ref.host_addr)))
+        ((eq k :funcref) (eq (got-ref-kind got) :ref.func_addr))     ; (:FUNCREF 0) from wabt: any function
+        ((eq k :i31ref) (eq (got-ref-kind got) :ref.i31_num))
+        ((eq k :structref) (eq (got-ref-kind got) :ref.struct_addr))
+        ((eq k :arrayref) (eq (got-ref-kind got) :ref.array_addr))
+        ((eq k :exnref) (eq (got-ref-kind got) :ref.exn_addr))
+        ((eq k :eqref) (member-eq (got-ref-kind got) '(:ref.i31_num :ref.struct_addr :ref.array_addr)))
+        ((eq k :anyref) (member-eq (got-ref-kind got) '(:ref.i31_num :ref.struct_addr :ref.array_addr :ref.host_addr)))
         (t nil)))
 
 (mutual-recursion

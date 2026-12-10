@@ -4,8 +4,8 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    # SpecTec + the WASM 1.0 SpecTec source, pinned. Input to the
-    # deterministic translation in translate/ (plan/wasm1-translation).
+    # SpecTec and the WebAssembly spec sources, pinned: the input of the
+    # deterministic translation in translate/.
     wasm-spec = {
       url = "github:WebAssembly/spec/943c5df07e84f11d2b83078964df5812530afbd2";
       flake = false;
@@ -310,46 +310,25 @@
             meta.description = "SpecTec ${wasm-spec.rev} with the WASM 1.0 spec sources";
           };
 
-        # The WASM 1.0 IL as S-expressions: the contract between SpecTec and
-        # the ACL2 translator. translate/il/wasm-1.0.il.sexp must equal this.
-        wasm1-il = pkgs.runCommand "wasm1-il" { } ''
-          mkdir -p $out
-          ${spectec}/bin/spectec --ast --all-passes \
-            ${spectec}/share/spectec/wasm-1.0/*.spectec > $out/wasm-1.0.il.sexp
-          sh ${./translate/il2acl2/spec-decls.sh} ${spectec}/share/spectec/wasm-1.0/*.spectec > $out/wasm-1.0.decls.lsp
-        '';
-
-        # The 2.0 and 3.0 IL (wasm3 prep P2; `make -C translate il SPEC=<v>`).
-        # The file list is the version's directory minus the globs in
-        # `exclude`, listed in $out/FILES. 3.0 leaves out the notation (X.*),
-        # text format (6.*) and soundness (7.*) files: decision D3 of
-        # plan/wasm3-translation-prep, recommended and not yet confirmed.
-        wasm2-il = mkIl spectec "2.0" [ ];
+        # The 3.0 IL as S-expressions, the contract between SpecTec and the
+        # translator (`make -C translate il`); translate/il/wasm-3.0.* must
+        # equal it (`make -C translate check-il`). The file list is the
+        # version's directory minus the globs listed, in $out/FILES: the
+        # notation (X.*), text format (6.*) and soundness (7.*) files are
+        # left out.
         wasm3-il = mkIl spectec "3.0" [
           "X.*"
           "6.*"
           "7.*"
         ];
 
-        # Conformance data (wasm1 T7, wasm3 prep P5): spec-test-<major> of the
-        # pinned spec as .wasm modules plus ACL2 command lists
-        # (translate/tests/oracle/gen-spec-tests.mjs). `make -C translate
-        # spec-data` copies 1.0's, with the `spectest` host module, to
-        # translate/tests/spec/data. Scripts that wast2json cannot read (1.0:
-        # the old assert_return_*_nan syntax; 3.0: wabt lacks some GC,
-        # exception and module-definition syntax) go, for 3.0, through the
-        # reference interpreter (a .bin.wast, read by the same script; listed in
-        # REFINTERP, wasm3 M0b); the rest are left out and listed in SKIPPED.
-        # Scripts of a subdirectory (3.0's proposals) are DIR--NAME.
-        wasm1-spec-tests = mkSpecTests "1" (lib.concatStringsSep " " [
-          "--disable-saturating-float-to-int"
-          "--disable-sign-extension"
-          "--disable-multi-value"
-          "--disable-bulk-memory"
-          "--disable-reference-types"
-          "--disable-simd"
-          "--disable-mutable-globals"
-        ]) ./translate/tests/spec/spectest.wat false;
+        # Conformance data: spec-test-3 of the pinned spec as .wasm modules
+        # plus ACL2 command lists (translate/tests/oracle/gen-spec-tests.mjs);
+        # `make -C translate spec-data` copies it to
+        # translate/tests/spec/data-3.0. Every script goes through the
+        # reference interpreter (a .bin.wast; listed in REFINTERP) and
+        # wast2json only for what that cannot convert; the rest are listed
+        # in SKIPPED. Scripts of a subdirectory are DIR--NAME.
         # The 3.0 proposals only. Not --enable-all: it includes compact imports (not
         # in 3.0), which wabt then writes, and 70 modules no longer decode (wasm3 M2).
         wasm3-spec-tests = mkSpecTests "3" (lib.concatStringsSep " " [
@@ -456,54 +435,6 @@
 
         }
       );
-
-      checks = forAllSystems (pkgs: {
-        # Determinism of the SpecTec -> IL step: two independent runs agree,
-        # and both equal the IL checked in under translate/il/.
-        translate-il =
-          let
-            spectec = self.packages.${pkgs.stdenv.hostPlatform.system}.spectec;
-          in
-          pkgs.runCommand "translate-il-check" { } ''
-            src=${spectec}/share/spectec/wasm-1.0
-            ${spectec}/bin/spectec --ast --all-passes $src/*.spectec > a.sexp
-            ${spectec}/bin/spectec --ast --all-passes $src/*.spectec > b.sexp
-            cmp a.sexp b.sexp
-            cmp a.sexp ${./translate/il/wasm-1.0.il.sexp}
-            sh ${./translate/il2acl2/spec-decls.sh} $src/*.spectec > decls.lsp
-            cmp decls.lsp ${./translate/il/wasm-1.0.decls.lsp}
-            touch $out
-          '';
-
-        # Determinism of the IL -> ACL2 step (wasm3 prep P2, W12): two fresh
-        # translator runs agree with the checked-in translate/gen/wasm-<v>/
-        # (`make -C translate check-gen SPEC=<v>`). Only 1.0 is checked in.
-        translate-gen-wasm1 =
-          let
-            acl2 = self.packages.${pkgs.stdenv.hostPlatform.system}.acl2;
-          in
-          pkgs.runCommand "translate-gen-wasm1-check"
-            {
-              nativeBuildInputs = [
-                acl2
-                pkgs.perl
-                pkgs.which
-                pkgs.hostname
-                pkgs.gnumake
-              ];
-            }
-            ''
-              export HOME=$TMPDIR/home
-              mkdir -p $HOME
-              export USER=nobody
-              export ACL2_SYSTEM_BOOKS=${acl2}/share/acl2/books
-              cp -R ${./translate} translate
-              chmod -R u+w translate
-              make -C translate check-gen SPEC=1.0 \
-                ACL2=${acl2}/bin/acl2 CERT=${acl2}/share/acl2/books/build/cert.pl
-              touch $out
-            '';
-      });
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {

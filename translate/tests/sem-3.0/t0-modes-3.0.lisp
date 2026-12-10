@@ -5,7 +5,7 @@
 ; The time limits of config :logic make the result depend on the machine.
 (in-package "W3T")
 (include-book "../../gen/wasm-3.0/wasm3")
-(include-book "../sem/modes-lib")
+(include-book "modes-lib")
 
 (make-event
  (mv-let (actual state) (acl2::%modes-manifest "../../gen/wasm-3.0/" "wasm3" state)

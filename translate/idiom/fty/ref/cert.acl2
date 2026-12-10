@@ -1,3 +1,0 @@
-(include-book "../../../portcullis")
-(include-book "../../../gen/wasm-3.0/portcullis")
-(ld "package.lsp")

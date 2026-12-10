@@ -1,7 +1,7 @@
 ; 2.0 numerics check (wasm3 prep P4, 2.0 gate): the generated WASM 2.0 numeric
 ; dispatch with the shared builtins (rt/) agrees with Node/V8 on the 1.0
-; scalar vectors (../sem/numeric-vectors.lsp) and on the scalar ops 2.0 adds
-; (../sem-2.0/numeric-vectors-2.0.lsp: saturating truncation, sign extension; from
+; scalar vectors (numeric-vectors.lsp) and on the scalar ops 2.0 adds
+; (numeric-vectors-2.0.lsp: saturating truncation, sign extension; from
 ; ../oracle/gen-numeric-vectors.mjs 2.0).
 (in-package "W3T")
 (include-book "../../gen/wasm-3.0/wasm3")
@@ -103,8 +103,8 @@
         (mv (if eofp nil vs) state)))))
 
 (make-event
- (mv-let (v1 state) (read-vectors "../sem/numeric-vectors.lsp" state)
-   (mv-let (v2 state) (read-vectors "../sem-2.0/numeric-vectors-2.0.lsp" state)
+ (mv-let (v1 state) (read-vectors "numeric-vectors.lsp" state)
+   (mv-let (v2 state) (read-vectors "numeric-vectors-2.0.lsp" state)
      (let ((vs (append v1 v2)))
        (if (or (null v1) (null v2)) (mv (msg "no vectors") nil state)
          (mv-let (nok bad) (check-vectors vs 0 nil)

@@ -4,7 +4,7 @@
 (ld "cert.acl2")
 (in-package "ACL2")
 (include-book "../../gen/wasm-3.0/wasm3")
-(include-book "../sem/modes-lib")
+(include-book "modes-lib")
 (set-state-ok t)
 (program)
 (defun %modes-print-entries (es channel state)

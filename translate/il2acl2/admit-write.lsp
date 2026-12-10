@@ -4,7 +4,7 @@
 ; whether its guards were verified by %TRY-GUARDS-T (WASM-ADMIT-GUARDS).
 ; Entries ("NAME" tag guards), in the order of the books.
 (set-ld-error-action (quote (:exit 1)) state)
-(include-book "gen/wasm-3.0-idiom/wasm3")
+(include-book "gen/wasm-3.0/wasm3")
 (in-package "ACL2")
 (set-state-ok t)
 (program)

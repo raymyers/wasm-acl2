@@ -22,24 +22,22 @@ result-*
 
 # translate/ scratch
 translate/gen.log
-translate/gen-fty.log
+translate/admit-write.log
 translate/.check-gen-*/
+translate/.gen-new/
 translate/.il-out
 translate/.probe/
-translate/tests/sem/modes-write.log
-# gen/ of 2.0 and 3.0 is not checked in: a deterministic function of IL,
-# config and translator, rebuilt by check-2.0 / check-3.0 (wasm3 prep P4, M0)
-translate/gen/wasm-2.0/
-translate/gen/wasm-3.0/
-translate/gen/wasm-3.0-idiom/
-# made from t7-lib-3.0 by make spec SPEC=3.0 STYLE=idiom (refactor T3 S5)
-translate/tests/spec/t7-lib-3.0-idiom.*
-workxxx.*
 translate/tests/sem-3.0/modes-write.log
+# the generated semantics is not checked in: a deterministic function of the
+# IL, the configs and the translator, rebuilt by `make -C translate check`
+translate/gen/
+translate/tests/spec/data-3.0/
+translate/tests/spec/results-3.0/
+translate/tests/spec/results/
+workxxx.*
 
-# plan/wasm3-demo: derived files (D1)
+# demo: derived files
 demo/build/
 
 # talk figures: kept local for now
 talk/
-translate/admit-write.log
