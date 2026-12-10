@@ -7,8 +7,8 @@
 // throws leaves the environment as it was, like ACL2's ld with
 // :ld-error-action :continue; both sides then count it as a CRASH.
 // Usage: node conformance.js BUILD_DIR DATA_DIR RESULTS_DIR NAME...
-//   DATA_DIR    translate/tests/spec/data-3.0 (make -C translate spec-data SPEC=3.0)
-//   RESULTS_DIR translate/tests/spec/results-3.0 (make -C translate spec SPEC=3.0)
+//   DATA_DIR    translate/tests/spec/data-3.0 (make -C translate spec-data)
+//   RESULTS_DIR translate/tests/spec/results-3.0 (make -C translate spec)
 'use strict';
 const path = require('path'), fs = require('fs');
 const [build, dataDir, resultsDir, ...names] = process.argv.slice(2).map((a, k) => k < 3 ? path.resolve(a) : a);

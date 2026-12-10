@@ -303,11 +303,10 @@
               runHook preInstall
               install -Dm755 _build/default/src/exe-spectec/main.exe $out/bin/spectec
               mkdir -p $out/share/spectec
-              cp -R ../specification/wasm-1.0 $out/share/spectec/wasm-1.0
               echo ${wasm-spec.rev} > $out/share/spectec/REV
               runHook postInstall
             '';
-            meta.description = "SpecTec ${wasm-spec.rev} with the WASM 1.0 spec sources";
+            meta.description = "SpecTec ${wasm-spec.rev}";
           };
 
         # The 3.0 IL as S-expressions, the contract between SpecTec and the

@@ -1,5 +1,5 @@
 ; Run the translator: from translate/,
-;   { echo '(assign il2acl2-target (quote (... :style :idiom ...)))';
+;   { echo '(assign il2acl2-target (quote (... ...)))';
 ;     echo '(include-book "rt/builtins-3.0")'; cat il2acl2/run.lsp; } | acl2
 ; (`make gen` does this). Phase 1 compiles the IL, the FTY types are put
 ; into the parts (il2acl2/fty.lisp, fty-idiom), phase 2 writes the books.

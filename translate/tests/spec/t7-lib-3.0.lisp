@@ -1,5 +1,5 @@
 ; T7 conformance driver for WASM 3.0 (wasm3 M4), from the 1.0 driver
-; (t7-lib.lisp): run spec-test-3 (converted by `make spec-data SPEC=3.0`,
+; (t7-lib.lisp): run spec-test-3 (converted by `make spec-data`,
 ; ../oracle/gen-spec-tests.mjs) on the GENERATED 3.0 semantics only:
 ; .wasm bytes -> GRAM/BMODULE -> $instantiate_unchecked (imports resolved
 ; through `register`ed instances and the spectest module) -> $invoke + STEP.

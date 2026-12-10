@@ -1,4 +1,4 @@
-; il2acl2 configuration for the idiomatic 3.0 output only (`make gen SPEC=3.0
+; il2acl2 configuration for the idiomatic 3.0 output only (`make gen
 ; STYLE=idiom`; plan/wasm3-translation-refactor T3). Kept apart from
 ; wasm-3.0.lsp so that today's output (whose header lists that file's
 ; entries) does not change.

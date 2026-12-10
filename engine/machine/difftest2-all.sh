@@ -2,7 +2,7 @@
 # E6 differential test 2 over the spec-test-3 scripts (as run-all-3.0.sh:
 # one ACL2 session per script, JOBS at a time, TIMEOUT seconds each).
 #   sh difftest2-all.sh OUTDIR [JOBS] [TIMEOUT] [NAMES-FILE]   (inside nix develop)
-# Needs translate/tests/spec/data-3.0 (make spec-data SPEC=3.0) and the
+# Needs translate/tests/spec/data-3.0 (make spec-data) and the
 # certified t7-lib-3.0 and engine/machine/machine books.
 set -e
 out=$(mkdir -p "$1" && cd "$1" && pwd); jobs=${2:-8}; timeout=${3:-900}; names=$4

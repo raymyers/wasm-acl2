@@ -1,6 +1,6 @@
 ; The idiom style's rule heads (plan/wasm3-translation-refactor T3 S3).
 ;
-; With :style :idiom, every generated function whose body is a chain of
+; Every generated function whose body is a chain of
 ; tests and bindings (AND / LET*, as build-steps writes it) gets its leading
 ; shape tests on its formals as CASE-MATCH patterns. Today's code
 ;

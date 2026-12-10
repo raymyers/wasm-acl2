@@ -1,4 +1,4 @@
-; Rewrite tests/sem-3.0/modes-3.0.lsp from the certified 3.0 books (`make modes SPEC=3.0`, wasm3 M9).
+; Rewrite tests/sem-3.0/modes-3.0.lsp from the certified 3.0 books (`make modes`, wasm3 M9).
 ; Run from tests/sem-3.0/ after certifying gen/wasm-3.0/wasm3 and ../sem/modes-lib.
 (set-ld-error-action (quote (:exit 1)) state)
 (ld "cert.acl2")

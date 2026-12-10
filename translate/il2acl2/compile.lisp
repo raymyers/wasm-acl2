@@ -421,15 +421,12 @@
   (if (endp names) nil (acons (car names) nil (untyped-binds (cdr names)))))
 
 (defun cx-with-ftypes (binds cx)
-  ;; cx with the variables of BINDS typed (shadowing); only with :style :idiom
-  (if (eq (cx-get :style cx) :idiom)
-      (cx-put :var-ftypes (append binds (cx-get :var-ftypes cx)) cx)
-    cx))
+  ;; cx with the variables of BINDS typed (shadowing)
+  (cx-put :var-ftypes (append binds (cx-get :var-ftypes cx)) cx))
 
 (defun record-helper-types (aux-name types cx)
-  (if (not (eq (cx-get :style cx) :idiom)) cx
-    (cx-put :helper-fns (cons aux-name (cx-get :helper-fns cx))
-            (cx-put :fn-types (put-assoc-equal aux-name types (cx-get :fn-types cx)) cx))))
+  (cx-put :helper-fns (cons aux-name (cx-get :helper-fns cx))
+          (cx-put :fn-types (put-assoc-equal aux-name types (cx-get :fn-types cx)) cx)))
 
 (defun struct-fields-of (id cx n)
   ;; the (field ATOM ty) list of record type ID (following aliases), or nil
@@ -511,7 +508,7 @@
        (mv (list* 'list :%rec fs) cx)))
     ((nodep e "DOT" 2)
      (mv-let (a cx) (cexp (second e) env cx)
-       (let ((r (and (eq (cx-get :style cx) :idiom) (exp-record-id (second e) cx))))
+       (let ((r (exp-record-id (second e) cx)))
          (mv (if r
                  (list :%rec-access r a (tag-kw (third e)))
                (list (gsym "%GET-FIELD") a (tag-kw (third e))))
@@ -2328,7 +2325,7 @@
 ;; cx :fn-types maps a generated function's name (string) to the IL types of
 ;; its first formals, in order (nil where unknown): a def's parameter types,
 ;; a relation's component types in the function's mode. il2acl2/fty.lisp
-;; (fty-idiom) turns them into the function's :guard. Only with :style :idiom.
+;; (fty-idiom) turns them into the function's :guard.
 (defun mentions-tparam (ty tps)
   (cond ((atom ty) nil)
         ((and (is ty "VAR") (member-equal (second ty) tps)) t)
@@ -2344,7 +2341,7 @@
         (t (param-types (cdr ps) tps))))
 
 (defun record-fn-types (names types cx)
-  (if (or (endp names) (not (eq (cx-get :style cx) :idiom))) cx
+  (if (endp names) cx
     (record-fn-types (cdr names) types
                      (cx-put :fn-types (put-assoc-equal (cdr (car names)) types (cx-get :fn-types cx)) cx))))
 

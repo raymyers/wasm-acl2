@@ -19,7 +19,6 @@
 #   make spec-data   fetch the conformance data (Nix) into tests/spec/data-3.0
 #   make spec        run spec-test-3 on the generated semantics (an hour)
 #   make decode      decode every spec-test module with the generated parser (slow)
-#   make probe       probe table of the spec version (EXCLUDE, PROBE_CONFIG, PROBE_DROP)
 #   node tests/oracle/gen-numeric-vectors.mjs, gen-simd-vectors.mjs 3.0,
 #   gen-typing-oracle.mjs: regenerate the oracle files of tests/sem-3.0
 
@@ -39,10 +38,10 @@ BOOK   := wasm3
 # in the form that certifies; ADMIT= (empty) emits every event with its
 # attempts (%TRY-GUARDED-T ...), which is slow and is how the record is made.
 ADMIT ?= $(wildcard config/wasm-3.0-admit.lsp)
-TARGET := (assign il2acl2-target (quote (:version "3.0" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)" :style :idiom :witness-file "config/wasm-3.0-witness.lsp" :fragments "il/wasm-3.0.fragments.lsp" :vars "il/wasm-3.0.vars.lsp" :idiom-config "config/wasm-3.0-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)"))))
+TARGET := (assign il2acl2-target (quote (:version "3.0" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)" :witness-file "config/wasm-3.0-witness.lsp" :fragments "il/wasm-3.0.fragments.lsp" :vars "il/wasm-3.0.vars.lsp" :idiom-config "config/wasm-3.0-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)"))))
 TESTS := tests/sem-3.0/t3-numerics-3.0 tests/sem-3.0/t3-simd-3.0 tests/sem-3.0/t3-builtins-3.0 tests/sem-3.0/t5-subtyping-3.0 tests/sem-3.0/t6-instr-typing-3.0 tests/sem-3.0/t0-modes-3.0
 
-.PHONY: il check-il gen check-gen certify check check-3.0 clean translator spec-data spec probe modes decode admit
+.PHONY: il check-il gen check-gen certify check clean translator spec-data spec modes decode admit
 
 il:
 	$(NIX) build ..#wasm3-il --no-link --print-out-paths > .il-out
@@ -96,7 +95,6 @@ check: check-il gen check-gen
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) $(GEN)/$(BOOK) $(TESTS)
 	@grep -h "T3 numerics (3.0)\|T3 SIMD (3.0)\|T3 builtins (3.0)\|T5 subtyping (3.0)\|T6 instruction typing (3.0)" tests/sem-3.0/*.cert.out
 	@echo "$(GEN) certified: $$(cat $(GEN)/[0-9]_*.lisp | grep -c .) lines, $$(cat $(GEN)/[0-9]_*.lisp | grep -c '(DEFUN ') functions; stubs: $$(sed -n "/^; Stubs/,/^;$$/p" $(GEN)/$(BOOK).lisp | grep -c "^;   ")"
-check-3.0: check
 
 # Rewrite tests/sem-3.0/modes-3.0.lsp (the mode manifest that t0-modes-3.0
 # checks) from freshly certified books. Run after an intended mode change.
@@ -138,46 +136,6 @@ spec:
 decode:
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) $(GEN)/$(BOOK)
 	sh tests/spec/decode/run-decode.sh $(ACL2) 3.0 $(SPEC_JOBS) $(SPEC_TIMEOUT)
-
-# Probe (plan/wasm3-translation-prep P0): elaborate spec version SPEC with the
-# pinned SpecTec into .probe/<SPEC>/ and print the probe table (schema errors,
-# mangling, events, stubs by source file, error kinds). Writes nothing under
-# gen/. EXCLUDE is a list of file globs to leave out, e.g. EXCLUDE='X.* 6.*'.
-# PROBE_CONFIG defaults to config/wasm-<v>.lsp; PROBE_DROP lists config entry
-# kinds to ignore.
-EXCLUDE ?=
-PROBE_DIR := .probe/$(SPEC)
-PROBE_CONFIG ?= $(CONFIG)
-PROBE_DROP ?=
-
-probe: translator
-	@set -e; d=$(PROBE_DIR); mkdir -p $$d; \
-	sp=$$($(NIX) build ..#spectec --no-link --print-out-paths 2> /dev/null); \
-	src=$$($(NIX) eval --raw --impure --expr \
-	  '(builtins.getFlake (toString ./..)).inputs.wasm-spec.outPath' 2> /dev/null)/specification/wasm-$(SPEC); \
-	test -d $$src || { echo "no spec sources for SPEC=$(SPEC)"; exit 1; }; \
-	files=; for f in $$src/*.spectec; do keep=1; \
-	  for p in $(EXCLUDE); do case $$(basename $$f) in $$p) keep=;; esac; done; \
-	  if test -n "$$keep"; then files="$$files $$f"; fi; done; \
-	"$$sp/bin/spectec" --ast --all-passes $$files > $$d/wasm-$(SPEC).il.sexp; \
-	sh il2acl2/spec-decls.sh $$files > $$d/names.lsp; \
-	{ echo '(assign probe-il "'$$d/wasm-$(SPEC).il.sexp'")'; \
-	  echo '(assign probe-config "$(PROBE_CONFIG)")'; \
-	  echo '(assign probe-version "$(SPEC)")'; \
-	  echo '(defconst *probe-names* (quote'; cat $$d/names.lsp; echo '))'; \
-	  echo '(assign probe-names *probe-names*)'; \
-	  echo '(assign probe-drop (quote ($(PROBE_DROP))))'; \
-	  echo '(assign probe-errors "'$$d/errors.lsp'")'; \
-	  cat il2acl2/probe.lsp; } > $$d/run.lsp; \
-	$(ACL2) < $$d/run.lsp > $$d/acl2.log 2>&1 || { tail -40 $$d/acl2.log; exit 1; }; \
-	{ echo "Probe of WASM $(SPEC) (SpecTec $$(cut -c1-7 $$sp/share/spectec/REV))"; \
-	  echo "Excluded: $(if $(EXCLUDE),$(EXCLUDE),none)"; \
-	  echo "Spec files: $$(echo $$files | wc -w | tr -d ' '), lines: $$(cat $$files | wc -l | tr -d ' ')"; \
-	  echo "IL lines: $$(wc -l < $$d/wasm-$(SPEC).il.sexp | tr -d ' '), bytes: $$(wc -c < $$d/wasm-$(SPEC).il.sexp | tr -d ' ')"; \
-	  sed -n '/^PROBE-REPORT-BEGIN/,/^PROBE-REPORT-END/p' $$d/acl2.log | sed '1d;$$d'; } > $$d/report.txt; \
-	{ echo "; Failing rules of WASM $(SPEC): rule, mode, error kinds, first error detail"; \
-	  sed -n '/^PROBE-RULES-BEGIN/,/^PROBE-RULES-END/p' $$d/acl2.log | sed '1d;$$d'; } > $$d/rules.txt; \
-	cat $$d/report.txt; echo "(report: $$d/report.txt, rules: $$d/rules.txt, errors: $$d/errors.lsp, log: $$d/acl2.log)"
 
 clean:
 	rm -rf .check-gen-1 .check-gen-2 .gen-new gen.log

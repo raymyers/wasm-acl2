@@ -766,15 +766,12 @@
 (defun part-names (parts)
   (if (endp parts) nil (cons (part-book (car (car parts))) (part-names (cdr parts)))))
 
-; A target (wasm3 prep P2) names one spec version's inputs and outputs:
-;   (:version "1.0" :pkg "W1T" :il "il/wasm-1.0.il.sexp"
-;    :config "config/wasm-1.0.lsp" :outdir "gen/wasm-1.0/" :book "wasm1")
-; Paths are relative to translate/; outdir is two levels below it.
-; :style :idiom (optional; plan/wasm3-translation-refactor T3) selects the
-; idiomatic output, written next to today's (gen/wasm-<v>-idiom/, package
-; W<major>S); without it the output is today's. Phase 1 records it in the
-; compilation context as :style. With it, run-idiom.lsp then puts the FTY
-; types into the parts (il2acl2/fty.lisp, fty-idiom) before phase 2.
+; A target names the spec version's inputs and outputs:
+;   (:version "3.0" :pkg "W3T" :il "il/wasm-3.0.il.sexp"
+;    :config "config/wasm-3.0.lsp" :outdir "gen/wasm-3.0/" :book "wasm3" ...)
+; (the whole list: TARGET in translate/Makefile). Paths are relative to
+; translate/; outdir is two levels below it. After phase 1, run.lsp puts
+; the FTY types into the parts (il2acl2/fty.lisp, fty-idiom) before phase 2.
 (defun tgt (k target) (cadr (member k target)))
 
 ; Returns (mv erp state); stores the compiled results in state global
@@ -842,14 +839,12 @@
                    (prep (phase1-prep forms hints config rt-names))
                    (forms (first prep))
                    (spec (second prep))
-                   (cx (acons :style (tgt :style target) (third prep))))
+                   (cx (third prep)))
               (mv-let (parts builtins skipped cx)
                 (let ((files (or (decl-files decls nil) (list "all"))))
                   (cforms-parts forms (suffix-min (form-file-indices forms decls files) (1- (len files)))
                                 files nil nil nil cx))
-                (let* ((parts (if (eq (tgt :style target) :idiom)
-                                  (idiom-parts parts) ; rule heads as CASE-MATCH (idiom.lisp)
-                                parts))
+                (let* ((parts (idiom-parts parts)) ; rule heads as CASE-MATCH (idiom.lisp)
                        (events (part-events parts))
                        (names (prog2$ (cw "~%il2acl2: ~x0 events, ~x1 builtins/overrides, ~x2 forms not translated, stubs: ~x3~%unsupported constructs (~x4):~%~x5~%"
                                (len events) (len builtins) (len skipped)
@@ -942,7 +937,7 @@
                           ;; the include of the runtime (so that the include last in a part is
                           ;; the one before it, as tests/sem/modes-lib reads it)
                           (append
-                           (and (eq (tgt :style target) :idiom) (search "/" prev)
+                           (and (search "/" prev)
                                 (list "(include-book \"centaur/fty/top\" :dir :system)"))
                            (list (concatenate 'string "(include-book \"" prev "\")")
                                  ""

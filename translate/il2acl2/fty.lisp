@@ -2,7 +2,7 @@
 ; (plan/wasm3-translation-refactor T3 S2). Moved from the prototype
 ; translate/idiom/fty/gen (T1), which wrote one recursive group at a time.
 ;
-; Run between the main translator's two phases, by `make gen SPEC=3.0
+; Run between the main translator's two phases, by `make gen
 ; STYLE=idiom` (il2acl2/run-idiom.lsp; fty-idiom at the end of this file):
 ; the types go into the parts of the idiom output at their IL position, in
 ; its package (W<major>S), and take the generated recognizers' names (T3
