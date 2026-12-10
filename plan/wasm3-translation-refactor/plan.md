@@ -13,7 +13,7 @@
 > check-3.0`, `engine/`, the demo) still does at every step, or the step
 > says which user decision changed that.
 >
-> **Status: in progress, T3 "Remove the sources of length": L1–L4 and L7 done; L5, L6 and the sequence splits open, then T4** (written 2026-12-09, at `5af3914` plus the commit after it). Per-session
+> **Status: in progress, T4 (switch-over): the decision is the user's.** T3 is done but for the sequence splits (open); L5 and L6 were cancelled by the user (written 2026-12-09, at `11e10aa` plus the commit after it). Per-session
 > procedure: [step.md](step.md). Notes: [notes/](notes/README.md). Prompts
 > behind this plan: [seed.md](seed.md).
 
@@ -296,20 +296,8 @@
   lines of today's (115,762 → 42,788, lines with something other than
   white space) and 1,761 functions against 2,142. Execution and binary
   format are at 26%, syntax at 72%.
-- **Next action: the user's decision on what is left of T3, then T4.**
-  Recommendation ([T3-report](notes/T3-report.md), finding 3):
-  - L5 (dispatch on the opcode byte): only for the readability of
-    `GRAM/BINSTR` (one function, 6,400 lines); no gain in lines or suite
-    time expected.
-  - L6 (dispatch of a typing relation): low value, skip.
-  - Sequence splits: the one item left that would speed up `Step`;
-    changes the algorithm and is checked by the suite only.
-  - T4 (switch-over) is where the value of T3 is realized.
-  Check each further change of the output with
-  `notes/data/T3-tidy/same-bodies.lsp` where it is a rewriting, modes
-  against `notes/data/T3-tidy/modes-tidy.lsp`, and `make spec SPEC=3.0
-  STYLE=idiom` against `results-3.0` with
-  `notes/data/T3-conformance/compare.sh`.
+- **User decision 2026-12-09: L5 and L6 are cancelled; proceed with T4.**
+  The sequence splits were not named and stay open.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
@@ -576,7 +564,7 @@
     in the same session; outside `gc/` 57,042 / 57,048 against 57,044 /
     57,050; the only failures are the same six `:TIME`s; loads 3.8 s
     slower, runs as fast or faster.
-- [ ] Remove the sources of length listed in `translate/idiom/NOTES.md`.
+- [x] Remove the sources of length listed in `translate/idiom/NOTES.md` (L5 and L6 cancelled).
   Stages (each certified and committed on its own):
   - [x] L1. Shape checks spelled out (use patterns or FTY instead; S3 did
     this for shapes of formals, not yet for computed values or function
@@ -615,21 +603,41 @@
     and the other three better only; `memory_fill` 163 s → 92 s; gates
     pass, today's output unchanged. 30 size tests remain in other
     relations (validation, values), not done.
-  - [ ] L5. Grammar alternatives tried in turn (dispatch on the opcode
-    byte). Since L1 the alternatives are a flat `or`, which removed the
-    length (binary instructions 34,976 → 10,296 lines); the dispatch
-    itself is not done.
-  - [ ] L6. Rules of a relation tried in turn (dispatch a typing relation
+  - [-] L5. Grammar alternatives tried in turn (dispatch on the opcode
+    byte). **Cancelled by the user, 2026-12-09.** Since L1 the
+    alternatives are a flat `or`, which removed the length (binary
+    instructions 34,976 → 10,296 lines, 6,880 after L7); the dispatch
+    itself is not done: `GRAM/BINSTR` stays one function of about 6,400
+    lines ([T3-report](notes/T3-report.md), finding 3).
+  - [-] L6. Rules of a relation tried in turn (dispatch a typing relation
     on the instruction's tag, a `case` with the patterns in each arm; no
-    FTY needed; from the S4 decision).
+    FTY needed; from the S4 decision). **Cancelled by the user,
+    2026-12-09**: it removes no lines and changes how the relation is
+    admitted ([T3-report](notes/T3-report.md), finding 3).
   - [x] L7. Small repeats. Done 2026-12-09 ([T3-tidy](notes/T3-tidy.md)):
     unused and alias bindings and `IGNORABLE` declarations go. With L3:
     lines 55,716 → 45,543; all 1,939 old functions equal to their
     successors (943 textually, 996 after beta-reduction, checked without
     the prover); modes unchanged; gates pass.
+  - [x] L8 (added 2026-12-09, found by reading the output). Inversion
+    lemmas as plain `DEFTHM`: each of the 400 sat in a five-line
+    `make-event … :or` fallback that never ran. A lemma that fails now
+    stops certification ([T3-tidy](notes/T3-tidy.md), finding 4).
+  - [x] L9 (added 2026-12-09, found by reading the output). A temporary
+    used once for a part of a variable (`(car x)`, `(nth 2 x)`) is written
+    where it is used ([T3-tidy](notes/T3-tidy.md), finding 4). With L8:
+    lines 45,543 → 42,963; 1,678 functions textually identical, 83 equal
+    after beta-reduction, 0 failures; modes unchanged; gates pass.
+  - Found and not done ([T3-tidy](notes/T3-tidy.md), finding 6): the
+    `(%TRY-GUARDS-T 20 NAME)` line after every event (about 1,500 lines;
+    needs a change of a `translate/rt/` macro that today's output and the
+    engine load); FTY accessors as `CAR`/`CDR` chains.
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
   user decision 2026-12-08).
+  **Not done and not cancelled** (2026-12-09): the user cancelled the
+  other L items and moved on to T4; this item is not an L item, so it
+  stays open. 29 `/SEARCH` helpers remain.
 - [x] Run the official test suite on the new output (`make spec SPEC=3.0
   STYLE=idiom`) and compare with today's results (since S5, today's
   output in the same session, [T3-conformance](notes/T3-conformance.md):
