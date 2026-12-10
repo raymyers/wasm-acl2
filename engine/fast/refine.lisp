@@ -91,10 +91,6 @@
   (implies (and (consp r) (alistp (cdr r)) (assoc-equal k2 (cdr r)))
            (assoc-equal k2 (cdr (wrt::%put-field r k v)))))
 
-(defthm store-fields-p-of-put-field
-  (implies (and (store-fields-p s) (assoc-equal k (cdr s)))
-           (store-fields-p (wrt::%put-field s k v))))
-
 (defthm put-mem0-bytes-of-put-field-other
   (implies (and (store-fields-p s) (not (equal k :mems)) (assoc-equal k (cdr s)))
            (equal (put-mem0-bytes (wrt::%put-field s k v) b)
@@ -332,7 +328,9 @@
 (defun fallback-lemmas (rules)
   (declare (xargs :mode :program))
   (cond ((endp rules) nil)
-        ((or (member-eq (car rules) *fast-memory-rules*) (member-eq (car rules) *frame-safe-rules*))
+        ((or (member-eq (car rules) *fast-memory-rules*) (member-eq (car rules) *frame-safe-rules*)
+             ; proved by hand below (the generic attempt searches for hours)
+             (eq (car rules) 'w3t::step_read/split/r-return_call_ref-frame-addr))
          (fallback-lemmas (cdr rules)))
         (t (cons (fallback-lemma (car rules)) (fallback-lemmas (cdr rules))))))
 
@@ -340,8 +338,8 @@
 
 ; return_call_ref in a frame: its rule looks for the instruction with a
 ; generated search (SEARCH119) from the first RETURN_CALL_REF on; without one
-; the search starts past its end. The generic attempt above does not see
-; that, so the lemma is tried again here with these facts.
+; the search starts past its end. The search and %TAG-LO stay closed in the
+; proof about the rule.
 (encapsulate ()
   (local (defthm tag-lo1-when-no-head
            (implies (not (head-in-p tag s))
@@ -349,8 +347,25 @@
   (local (defthm search119-past-hi
            (implies (< hi k) (equal (w3t::step_read/split/search119 k lo hi l z) nil))
            :hints (("Goal" :expand ((w3t::step_read/split/search119 k lo hi l z)) :do-not-induct t))))
-  (local (defthm len-pos-of-consp (implies (consp x) (< 0 (len x))) :rule-classes :linear))
-  (make-event (fallback-lemma 'w3t::step_read/split/r-return_call_ref-frame-addr)))
+  (local (defthm search119-without-opcode
+           (implies (not (head-in-p :return_call_ref l))
+                    (equal (w3t::step_read/split/search119 (wrt::%tag-lo :return_call_ref 1 l) lo (len l) l z)
+                           nil))
+           :hints (("Goal" :in-theory (enable wrt::%tag-lo) :do-not-induct t))))
+  (local (defthm drop-n-3-of-conses
+           (implies (and (consp x) (consp (cdr x)) (consp (cddr x)))
+                    (equal (drop-n 3 x) (cdddr x)))
+           :hints (("Goal" :expand ((drop-n 3 x) (drop-n 2 (cdr x)) (drop-n 1 (cddr x)) (drop-n 0 (cdddr x)))))))
+  (defthm step_read/split/r-return_call_ref-frame-addr-needs-its-opcode
+    (implies (not (rule-may-match 'w3t::step_read/split/r-return_call_ref-frame-addr redex))
+             (not (consp (w3t::step_read/split/r-return_call_ref-frame-addr (list :|%;%| z redex)))))
+    :hints (("Goal" :in-theory (e/d (w3t::step_read/split/r-return_call_ref-frame-addr)
+                                    (w3t::step_read/split/search119 wrt::%tag-lo head-in-p))
+                    :do-not-induct t :do-not '(eliminate-destructors))))
+  (defthm step_read/split/r-return_call_ref-frame-addr-fails-plainly
+    (and (rule-fails-plainly 'w3t::step_read/split/r-return_call_ref-frame-addr z redex)
+         (rule-needs-opcode 'w3t::step_read/split/r-return_call_ref-frame-addr z redex))
+    :hints (("Goal" :in-theory (disable w3t::step_read/split/r-return_call_ref-frame-addr rule-may-match)))))
 
 ; The lemmas of this section are tried with a fallback that prints
 ; REFINE-FAILED. The rules without one must be exactly the two host-call

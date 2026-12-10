@@ -84,6 +84,12 @@
            (store-fields-p (wrt::%put-field s k v)))
   :hints (("Goal" :in-theory (theory 'record-theory))))
 
+; the same, for a field that is known to be there
+(defthm store-fields-p-of-put-field-other
+  (implies (and (store-fields-p s) (assoc-equal k (cdr s)))
+           (store-fields-p (wrt::%put-field s k v)))
+  :hints (("Goal" :in-theory (theory 'record-theory))))
+
 (defthm meminst-fields-p-of-put-field
   (implies (and (meminst-fields-p m) (member-equal k '(:type :bytes)))
            (meminst-fields-p (wrt::%put-field m k v)))

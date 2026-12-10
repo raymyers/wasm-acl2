@@ -26,7 +26,7 @@
 
 (set-prover-step-limit 2000000)
 
-(in-theory (disable mv-nth mv-nth-1-2-3 drop-n take-n rev-onto app sym-member update-nth nth
+(in-theory (disable mv-nth mv-nth-0 mv-nth-1-2-3 drop-n take-n rev-onto app sym-member update-nth nth
                     value-instr-p w3t::val-p fast-val-p exit-instr-p admin-kind enterable-p machine-step
                     fmp fm-set fm->ms fast-inv-store
                     apply-rule fast-apply-rule fast-apply-fallback fast-memory-rule
@@ -115,10 +115,16 @@
 ; ---------------------------------------------------------------------------
 ; 2. A rule that fires and is not refused leaves a fast store
 
+(defthm record-of-put-field
+  (implies (and (consp r) (alistp (cdr r)))
+           (and (consp (wrt::%put-field r k v)) (alistp (cdr (wrt::%put-field r k v)))))
+  :hints (("Goal" :in-theory (enable wrt::%put-field))))
+
 (defthm fast-inv-store-of-put-mem0-bytes-nil
   (implies (and (mem0-shape-ok s) (store-fields-p s))
            (fast-inv-store (put-mem0-bytes s nil)))
-  :hints (("Goal" :in-theory (enable fast-inv-store fast-store-ok mem0-record-p mem0-shape-ok))))
+  :hints (("Goal" :in-theory (e/d (fast-inv-store fast-store-ok mem0-record-p mem0-shape-ok put-mem0-bytes car-t)
+                                  (wrt::%get-field wrt::%put-field)))))
 
 ; the fallback: the machine accepts a result only with FALLBACK-SHAPE-OK
 (defthm fast-apply-fallback-keeps-inv-store
@@ -214,6 +220,21 @@
              :hints (("Goal" :in-theory (e/d (,fn nth update-nth)
                                              (put-mem0-bytes wrt::%put-field wrt::%get-field
                                               store-fields-p mem0-record-p
+                                              w3t::expand w3t::$unrolldt w3t::$as_deftype
+                                              w3t::$unrollrt w3t::deftype-p w3t::rectype-p))
+                             :do-not-induct t))))
+          ; a rule that leaves the store as it is: the list functions closed
+          (with-prover-step-limit
+           1000000
+           (defthm ,(keeps-inv-store-name fn)
+             (implies (and (fast-inv-store s)
+                           (consp (,fn (list :|%;%| (list :|%;%| s f) l))))
+                      (fast-inv-store
+                       (cadr (cadr (car (,fn (list :|%;%| (list :|%;%| s f) l)))))))
+             :hints (("Goal" :in-theory (e/d (,fn)
+                                             (put-mem0-bytes wrt::%put-field wrt::%get-field
+                                              store-fields-p mem0-record-p fast-inv-store
+                                              nth update-nth len take nthcdr w3t::%equal-len-constant
                                               w3t::expand w3t::$unrolldt w3t::$as_deftype
                                               w3t::$unrollrt w3t::deftype-p w3t::rectype-p))
                              :do-not-induct t))))

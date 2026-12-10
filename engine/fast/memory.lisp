@@ -23,8 +23,8 @@
 (defun load-window (z l)                ; the bytes the load rule reads
   (let* ((c0 (car l)) (ld (cadr l)) (nt (cadr ld)) (x (cadddr ld)) (ao (car (cddddr ld))))
     (take (/ (w3t::$size nt) 8)
-          (nthcdr (+ (caddr c0) (wrt::%get-field ao :offset))
-                  (wrt::%get-field (w3t::$mem z x) :bytes)))))
+          (nthcdr (+ (caddr c0) (w3t::memarg->offset ao))
+                  (w3t::meminst->bytes (w3t::$mem z x))))))
 
 (defthm load-num-val-is-window
   (equal (w3t::step_read/split/r-load-num-val (list :|%;%| z l))
@@ -36,34 +36,38 @@
 (defun single-memory-p (z l)
   (and (consp (wrt::%get-field (cadr z) :mems))
        (atom (cdr (wrt::%get-field (cadr z) :mems)))
-       (equal (nth (cadddr (cadr l)) (wrt::%get-field (wrt::%get-field (caddr z) :module) :mems)) 0)))
+       (meminst-fields-p (car (wrt::%get-field (cadr z) :mems)))
+       (equal (nth (cadddr (cadr l)) (w3t::moduleinst->mems (w3t::frame->module (caddr z)))) 0)))
 
 (defthm load-num-oob-depends-on-length
   (implies (and (equal (len b1) (len b2))
-                (single-memory-p z l) (true-listp z) (equal (len z) 3))
+                (single-memory-p z l) (true-listp z) (equal (len z) 3) (store-fields-p (cadr z)))
            (equal (w3t::step_read/split/r-load-num-oob (list :|%;%| (put-z-bytes z b1) l))
                   (w3t::step_read/split/r-load-num-oob (list :|%;%| (put-z-bytes z b2) l))))
-  :hints (("Goal" :in-theory (enable w3t::step_read/split/r-load-num-oob) :do-not-induct t)))
+  :hints (("Goal" :in-theory (e/d (w3t::step_read/split/r-load-num-oob) (wrt::%get-field wrt::%put-field))
+                  :do-not-induct t)))
 
 ; The store rule writes a splice of the byte list: the same as the rule on
 ; a store with no bytes, with the splice of the real bytes put back. The
 ; stobj machine writes the N new bytes into the array at ADDR.
 (defun store-splice (l b)                ; l = (const at i) (const nt c) (store nt nil x ao)
   (let* ((i (caddr (car l))) (st (caddr l)) (nt (cadr st)) (c (caddr (cadr l)))
-         (addr (+ i (wrt::%get-field (car (cddddr st)) :offset))))
+         (addr (+ i (w3t::memarg->offset (car (cddddr st))))))
     (append (take addr b) (w3t::$nbytes_ nt c) (nthcdr (+ addr (/ (w3t::$size nt) 8)) b))))
 
 (defun single-memory-store-p (z l)       ; as SINGLE-MEMORY-P, for the store's position
   (and (consp (wrt::%get-field (cadr z) :mems))
        (atom (cdr (wrt::%get-field (cadr z) :mems)))
-       (equal (nth (cadddr (caddr l)) (wrt::%get-field (wrt::%get-field (caddr z) :module) :mems)) 0)))
+       (meminst-fields-p (car (wrt::%get-field (cadr z) :mems)))
+       (equal (nth (cadddr (caddr l)) (w3t::moduleinst->mems (w3t::frame->module (caddr z)))) 0)))
 
 (defthm store-num-val-is-splice
   (implies (and (single-memory-store-p z l) (true-listp z) (equal (len z) 3) (store-fields-p (cadr z)))
            (equal (w3t::step/r-store-num-val (list :|%;%| (put-z-bytes z b) l))
                   (put-result-bytes (w3t::step/r-store-num-val (list :|%;%| (put-z-bytes z nil) l))
                                     (store-splice l b))))
-  :hints (("Goal" :in-theory (enable w3t::step/r-store-num-val) :do-not-induct t)))
+  :hints (("Goal" :in-theory (e/d (w3t::step/r-store-num-val) (wrt::%get-field wrt::%put-field))
+                  :do-not-induct t)))
 
 ; One memory, for the whole state: the store has one memory and every
 ; memory index of the current module is 0.
@@ -73,7 +77,8 @@
 (defun one-memory-p (z)
   (and (consp (wrt::%get-field (cadr z) :mems))
        (atom (cdr (wrt::%get-field (cadr z) :mems)))
-       (all-zero-p (wrt::%get-field (wrt::%get-field (caddr z) :module) :mems))))
+       (meminst-fields-p (car (wrt::%get-field (cadr z) :mems)))
+       (all-zero-p (w3t::moduleinst->mems (w3t::frame->module (caddr z))))))
 
 (defthm nth-of-all-zero
   (implies (all-zero-p l) (equal (nth k l) (if (< (nfix k) (len l)) 0 nil))))
@@ -94,10 +99,11 @@
                                   (store-fields-p (cadr z)))
                              (equal (,fn (list :|%;%| (put-z-bytes z b1) l))
                                     (put-result-bytes (,fn (list :|%;%| (put-z-bytes z b2) l)) b1)))
-                 `(implies (and (equal (len b1) (len b2)) (one-memory-p z) (true-listp z) (equal (len z) 3))
+                 `(implies (and (equal (len b1) (len b2)) (one-memory-p z) (true-listp z) (equal (len z) 3)
+                                (store-fields-p (cadr z)))
                            (equal (,fn (list :|%;%| (put-z-bytes z b1) l))
                                   (,fn (list :|%;%| (put-z-bytes z b2) l)))))
-              :hints (("Goal" :in-theory (enable ,fn) :do-not-induct t)))
+              :hints (("Goal" :in-theory (e/d (,fn) (wrt::%get-field wrt::%put-field)) :do-not-induct t)))
             (value-triple (cw "LENGTH-FAILED ~x0~%" ',fn))))))
 
 (defun length-lemmas (fns)
@@ -117,23 +123,26 @@
 ; The packed load reads only its window: two byte lists that agree on it
 ; give the same result. l = (const at i) (load inn ((:_ n sx)) x ao).
 (defun pack-load-addr (l)
-  (+ (caddr (car l)) (wrt::%get-field (car (cddddr (cadr l))) :offset)))
+  (+ (caddr (car l)) (w3t::memarg->offset (car (cddddr (cadr l))))))
 (defun pack-load-size (l)
   (/ (cadr (car (caddr (cadr l)))) 8))
 
 (defthm load-pack-val-reads-its-window
-  (implies (and (one-memory-p z) (true-listp z) (equal (len z) 3)
+  (implies (and (one-memory-p z) (true-listp z) (equal (len z) 3) (store-fields-p (cadr z))
+                ; the rule reads the bytes fixed to their type
+                (w3t::byte-list-p b1) (w3t::byte-list-p b2)
                 (equal (take (pack-load-size l) (nthcdr (pack-load-addr l) b1))
                        (take (pack-load-size l) (nthcdr (pack-load-addr l) b2))))
            (equal (w3t::step_read/split/r-load-pack-val (list :|%;%| (put-z-bytes z b1) l))
                   (w3t::step_read/split/r-load-pack-val (list :|%;%| (put-z-bytes z b2) l))))
-  :hints (("Goal" :in-theory (enable w3t::step_read/split/r-load-pack-val) :do-not-induct t)))
+  :hints (("Goal" :in-theory (e/d (w3t::step_read/split/r-load-pack-val) (wrt::%get-field wrt::%put-field))
+                  :do-not-induct t)))
 
 ; The packed store writes a splice too: l = (const at i) (const inn c) (store inn (n) x ao).
 (defun store-pack-splice (l b)
   (let* ((i (caddr (car l))) (st (caddr l)) (inn (cadr st)) (n (car (caddr st)))
          (c (caddr (cadr l)))
-         (addr (+ i (wrt::%get-field (car (cddddr st)) :offset))))
+         (addr (+ i (w3t::memarg->offset (car (cddddr st))))))
     (append (take addr b)
             (w3t::$ibytes_ n (w3t::$wrap__ (w3t::$size inn) n c))
             (nthcdr (+ addr (/ n 8)) b))))
@@ -143,4 +152,5 @@
            (equal (w3t::step/r-store-pack-val (list :|%;%| (put-z-bytes z b) l))
                   (put-result-bytes (w3t::step/r-store-pack-val (list :|%;%| (put-z-bytes z nil) l))
                                     (store-pack-splice l b))))
-  :hints (("Goal" :in-theory (enable w3t::step/r-store-pack-val) :do-not-induct t)))
+  :hints (("Goal" :in-theory (e/d (w3t::step/r-store-pack-val) (wrt::%get-field wrt::%put-field))
+                  :do-not-induct t)))

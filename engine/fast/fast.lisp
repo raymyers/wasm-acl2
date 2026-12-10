@@ -81,11 +81,10 @@
 
 ; --- generated fast versions of the memory rules ---------------------------
 
-(defun bytes-form-p (x)                  ; (%get-field ($mem z x) ':bytes)
+(defun bytes-form-p (x)                  ; (meminst->bytes ($mem z x))
   (declare (xargs :mode :program))
-  (and (consp x) (eq (car x) 'wrt::%get-field)
-       (consp (cadr x)) (eq (car (cadr x)) 'w3t::$mem)
-       (equal (caddr x) '':bytes)))
+  (and (consp x) (eq (car x) 'w3t::meminst->bytes$inline)
+       (consp (cadr x)) (eq (car (cadr x)) 'w3t::$mem)))
 
 (mutual-recursion
  (defun subst-memory (term)
@@ -199,8 +198,10 @@
 (defun fast-one-memory-p (z)             ; ONE-MEMORY-P, with its guard verified
   (declare (xargs :guard t))
   (let ((mems (wrt::%get-field (car-t (cdr-t z)) :mems)))
-    (and (consp mems) (atom (cdr mems))
-         (all-zero-p (wrt::%get-field (wrt::%get-field (car-t (cdr-t (cdr-t z))) :module) :mems)))))
+    ; the module's memory indices as the rules read them
+    (and (consp mems) (atom (cdr mems)) (meminst-fields-p (car mems))
+         (all-zero-p (ec-call (w3t::moduleinst->mems
+                               (ec-call (w3t::frame->module (car-t (cdr-t (cdr-t z)))))))))))
 
 (defthm fast-one-memory-p-is-one-memory-p
   (equal (fast-one-memory-p z) (one-memory-p z))
@@ -495,7 +496,9 @@
 (defun host-ref-p (ref store)
   (declare (xargs :guard t))
   (and (eq (entry-kind ref) :ref.func_addr)
-       (eq (entry-kind (wrt::%get-field (nth-t (entry-n ref) (wrt::%get-field store :funcs)) :code))
+       ; read as the two rules read it
+       (eq (entry-kind (ec-call (w3t::funcinst->code
+                                 (nth-t (entry-n ref) (ec-call (w3t::store->funcs store))))))
            :_hostfunc)))
 
 (defun fast-step (fm)

@@ -1,6 +1,6 @@
 # The verified WebAssembly 3.0 engine (plan/wasm-engine). Run inside
 # `nix develop ..`. The specification is ../translate/gen/wasm-3.0, which
-# `make -C ../translate check-3.0` (or `gen SPEC=3.0` and a certification)
+# `make -C ../translate check` (or `gen` and a certification)
 # builds; this Makefile certifies it if it is not certified yet.
 #
 #   make check   certify every engine book; fail if a book contains

@@ -57,17 +57,62 @@
 
 ; --- the store ---------------------------------------------------------------
 
+; The rules read memory X of the state with the spec's typed accessors:
+; (meminst->bytes ($mem z x)) and (meminst->type ($mem z x)). With one
+; memory, $MEM is memory 0 fixed to its type, on the full store and on the
+; fast one.
 (defthm mem-of-full
-  (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s) (mem0-record-p s))
+  (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s))
            (equal (w3t::$mem (list :|%;%| (put-mem0-bytes s b) f) x)
-                  (wrt::%put-field (w3t::$mem (list :|%;%| s f) x) :bytes b)))
-  :hints (("Goal" :do-not-induct t)))
+                  (w3t::meminst-fix (wrt::%put-field (car (wrt::%get-field s :mems)) :bytes b))))
+  :hints (("Goal" :do-not-induct t
+                  :in-theory (e/d (w3t::$mem one-memory-p fast-store-ok put-mem0-bytes)
+                                  (wrt::%get-field wrt::%put-field)))))
 
-(defthm mem-of-fast-is-record
-  (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s) (mem0-record-p s))
-           (and (consp (w3t::$mem (list :|%;%| s f) x))
-                (alistp (cdr (w3t::$mem (list :|%;%| s f) x)))))
-  :hints (("Goal" :do-not-induct t)))
+(defthm mem-of-fast
+  (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s))
+           (equal (w3t::$mem (list :|%;%| s f) x)
+                  (w3t::meminst-fix (car (wrt::%get-field s :mems)))))
+  :hints (("Goal" :do-not-induct t
+                  :in-theory (e/d (w3t::$mem one-memory-p fast-store-ok)
+                                  (put-mem0-bytes wrt::%get-field wrt::%put-field)))))
+
+(defthm bytes-of-put-bytes
+  (implies (meminst-fields-p m)
+           (equal (w3t::meminst->bytes (wrt::%put-field m :bytes b)) (w3t::byte-list-fix b)))
+  :hints (("Goal" :in-theory (disable wrt::%get-field wrt::%put-field))))
+
+(defthm type-of-put-bytes
+  (implies (meminst-fields-p m)
+           (equal (w3t::meminst->type (wrt::%put-field m :bytes b)) (w3t::meminst->type m)))
+  :hints (("Goal" :in-theory (disable wrt::%get-field wrt::%put-field))))
+
+(defthm mem0-fields-when-one-memory
+  (implies (one-memory-p (list :|%;%| s f))
+           (meminst-fields-p (car (wrt::%get-field s :mems))))
+  :hints (("Goal" :in-theory (e/d (one-memory-p) (wrt::%get-field)))))
+
+; the other fields of the store, read the spec's way, are those of the fast store
+(defun other-field-lemmas (fields)
+  (declare (xargs :mode :program))
+  (if (endp fields) nil
+    (let ((acc (intern-in-package-of-symbol
+                (concatenate 'string "STORE->" (symbol-name (car fields))) 'w3t::store)))
+      (if (eq (car fields) :mems) (other-field-lemmas (cdr fields))
+        (cons `(defthm ,(intern-in-package-of-symbol
+                         (concatenate 'string (symbol-name acc) "-OF-PUT-MEM0-BYTES") 'we::here)
+                 (implies (fast-store-ok s)
+                          (equal (,acc (put-mem0-bytes s b)) (,acc s)))
+                 :hints (("Goal" :in-theory (e/d (fast-store-ok put-mem0-bytes)
+                                                 (wrt::%get-field wrt::%put-field)))))
+              (other-field-lemmas (cdr fields)))))))
+
+(make-event `(progn ,@(other-field-lemmas *store-fields*)))
+
+; the engine's byte lists are the spec's
+(defthm spec-byte-list-p-when-byte-list-p
+  (implies (byte-list-p l) (w3t::byte-list-p l))
+  :hints (("Goal" :in-theory (enable w3t::byte-list-p w3t::byte-p))))
 
 (defthm with-mem-of-full
   (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s) (mem0-record-p s) (true-listp b))
@@ -89,10 +134,12 @@
   (declare (xargs :mode :program))
   `(make-event
     '(:or (defthm ,(intern-in-package-of-symbol (concatenate 'string (symbol-name fn) "-FAST-IS-FULL") 'we::here)
-            (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s) (mem0-record-p s))
+            (implies (and (one-memory-p (list :|%;%| s f)) (fast-store-ok s) (mem0-record-p s)
+                          ; the rules read the bytes fixed to their type
+                          (byte-list-p (nth *fm-memi* fm)))
                      (equal (,(fast-name fn) (list :|%;%| (list :|%;%| s f) redex) fm)
                             (,fn (list :|%;%| (list :|%;%| (put-mem0-bytes s (nth *fm-memi* fm)) f) redex))))
-            :hints (("Goal" :in-theory (e/d (,fn) (w3t::$mem put-mem0-bytes wrt::%put-field one-memory-p
+            :hints (("Goal" :in-theory (e/d (,fn) (w3t::$mem put-mem0-bytes wrt::%put-field wrt::%get-field one-memory-p
                                                    fast-store-ok mem0-record-p))
                             :do-not-induct t)))
           (value-triple (cw "REFINE-MEM-FAILED ~x0~%" ',fn)))))
@@ -106,7 +153,12 @@
 ; --- the fallback, as rewrites of the fast side --------------------------------
 
 (defthm mv-nth-1-2-3
-  (and (equal (mv-nth 1 x) (cadr x)) (equal (mv-nth 2 x) (caddr x)) (equal (mv-nth 3 x) (cadddr x))))
+  (and (equal (mv-nth 1 x) (cadr x)) (equal (mv-nth 2 x) (caddr x)) (equal (mv-nth 3 x) (cadddr x)))
+  :hints (("Goal" :in-theory (enable mv-nth))))
+
+; MV-NTH is disabled by the books the spec includes; as with it enabled,
+; component 0 is the CAR
+(defthm mv-nth-0 (equal (mv-nth 0 x) (car x)) :hints (("Goal" :in-theory (enable mv-nth))))
 
 (defmacro fallback-hyps ()
   '(and (fast-store-ok s) (byte-list-p (nth *fm-memi* fm))
@@ -156,9 +208,11 @@
                                 (equal (mv-nth 1 full) (put-z-bytes (mv-nth 1 fast) (nth *fm-memi* (mv-nth 3 fast))))
                                 (equal (mv-nth 2 full) (mv-nth 2 fast)))))
                 :hints (("Goal" :in-theory (e/d (fast-apply-rule)
-                                                (w3t::$mem put-mem0-bytes w3t::$with_mem wrt::%put-field one-memory-p
+                                                (w3t::$mem put-mem0-bytes w3t::$with_mem wrt::%put-field wrt::%get-field one-memory-p
                                                  fast-store-ok mem0-record-p fast-apply-fallback fallback-result-ok
                                                  rule-fails-plainly
+                                                 ; (len b) = n stays a fact about LEN
+                                                 w3t::%equal-len-constant
                                                  ; the bytes written stay abstract: the fast path checks them
                                                  wrt::$nbytes_ wrt::$ibytes_ wrt::$fbytes_ wrt::%le-bytes))
                                 :do-not-induct t))))

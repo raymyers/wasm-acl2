@@ -62,7 +62,7 @@
            (not (w3t::step/r-call_ref-hostfunc-res (list :|%;%| (list :|%;%| s f) l))))
   :hints (("Goal" :in-theory (e/d (w3t::step/r-call_ref-hostfunc-res host-ref-p entry-kind entry-n)
                                   (w3t::$hostcall w3t::expand w3t::$lift_result
-                                   w3t::step/match71 wrt::%get-field nth len nthcdr take))
+                                   w3t::step_pure/match30 wrt::%get-field nth len nthcdr take))
                   :do-not-induct t)))
 
 (defthm step/r-call_ref-hostfunc-div-fails-when-not-host-ref
@@ -70,7 +70,7 @@
            (not (w3t::step/r-call_ref-hostfunc-div (list :|%;%| (list :|%;%| s f) l))))
   :hints (("Goal" :in-theory (e/d (w3t::step/r-call_ref-hostfunc-div host-ref-p entry-kind entry-n)
                                   (w3t::$hostcall w3t::expand
-                                   w3t::step/match89 wrt::%get-field nth len nthcdr take))
+                                   w3t::step_pure/match30 wrt::%get-field nth len nthcdr take))
                   :do-not-induct t)))
 
 (in-theory (disable redex-ref))

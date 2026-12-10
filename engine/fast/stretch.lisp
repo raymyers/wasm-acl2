@@ -98,7 +98,10 @@
                 (equal (fm-status fm) :run)
                 (equal (fm-status (fast-step fm)) :unsupported))
            (equal (fast-step fm) (update-fm-status :unsupported fm)))
-  :hints (("Goal" :in-theory (e/d (fast-step) (fast-val-p exit-instr-p admin-kind ctrl-kinds-ok
+  :hints (("Goal" :in-theory (e/d (fast-step) (fast-val-p exit-instr-p admin-kind ctrl-kinds-ok host-ref-p
+                                               ; tried at every NTH and value test, to no use here
+                                               first-nonval-bound first-nonval-of-vals vals-p
+                                               i32-const-p-is-val-p
                                                (:e sym-member)))
                   :do-not-induct t)))
 
