@@ -1,7 +1,6 @@
-; il2acl2 configuration for the idiomatic 3.0 output only (`make gen
-; STYLE=idiom`; plan/wasm3-translation-refactor T3). Kept apart from
-; wasm-3.0.lsp so that today's output (whose header lists that file's
-; entries) does not change.
+; il2acl2 configuration for the FTY types and the CASE-MATCH rule heads of
+; the 3.0 output (plan/wasm3-translation-refactor T3); wasm-3.0.lsp holds
+; the entries about the translation of the rules themselves.
 (
  (:families "instr"
   :table (("CONTROL" "parametric" "br" "call" "exn")

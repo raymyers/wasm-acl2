@@ -10,7 +10,7 @@ The repository holds the WebAssembly 3.0 semantics generated from SpecTec, under
 
 ## Generated from SpecTec: WASM 3.0
 
-`translate/il2acl2/` is a translator, written in ACL2, from SpecTec's elaborated IL to ACL2 definitions. The output, `translate/gen/wasm-3.0` (package `W3T`), is not checked in and never edited by hand: it is a deterministic function of the checked-in IL, the configs in `translate/config/` and the translator. No theorem connects the output to the SpecTec source: the translator is trusted, and the evidence for correctness is testing.
+`translate/il2acl2/` is a translator, written in ACL2, from SpecTec's elaborated IL to ACL2 definitions. The output, `translate/gen/wasm-3.0` (package `W3T`), is not checked in and never edited by hand: it is a deterministic function of the checked-in IL, the configs in `translate/config/` and the translator. No theorem connects the output to the SpecTec source: the translator is trusted, and the evidence for correctness is testing. [trust.md](trust.md) lists everything that must be trusted.
 
 - **What is translated.** Syntax, validation, numerics, execution and the binary format (25 of 37 spec files; the text format and the soundness judgements are not).
 - **What it looks like.** Rules are `case-match` patterns, the syntax is FTY types, guards come from the signatures. 26 books, about 38,000 lines, 1,761 functions: 743 with guards verified, 916 in logic mode, 102 in program mode. It certifies with no stubs and no dropped rules; execution (`STEP`, `STEPS`) is in logic mode.
