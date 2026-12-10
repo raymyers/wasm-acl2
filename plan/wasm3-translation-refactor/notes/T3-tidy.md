@@ -4,8 +4,7 @@
   site) and L7 (small repeats)
 - Date: 2026-12-09
 - Repo commit: `cb1911e` plus the commit that adds this note
-- Status: final; the official suite was run once at the end of the session
-  for all changes after `cb1911e` (see the plan's Current state)
+- Status: final
 
 ## Summary
 
@@ -142,7 +141,18 @@ The check needed one more normalization. ACL2's `translate` writes `(list
 they were. The script now writes a `CONS` of two constants as the
 constant on both sides.
 
-### 5. Found by reading the output, not done
+### 5. Official suite on the final output
+
+`make spec SPEC=3.0 STYLE=idiom` on the output after the second pass:
+64,013 of 64,018 commands pass, 258 scripts done, none timed out or
+crashed; the 5 others are exhaustion assertions the driver skips. The
+per-script summary is the same file as after L4
+(`data/T3-static-measure/SUMMARY-idiom.txt`), and against today's output
+255 scripts are identical command by command, the other three differ only
+where today's times out (`data/T3-tidy/compare.txt`). The machine slept
+during the run, so its wall time says nothing.
+
+### 6. Found by reading the output, not done
 
 - One `(%TRY-GUARDS-T 20 NAME)` line follows every event: about 1,500
   lines. Folding it into the wrapper before it changes a macro of
@@ -154,5 +164,6 @@ constant on both sides.
 
 - `data/T3-tidy/same-bodies.lsp`, `same-bodies.txt` and
   `same-bodies-2.txt` (its results).
+- `SUMMARY-idiom.txt`, `TOTAL-idiom.txt`, `compare.txt` (official suite).
 - `lines.txt`, `lines-2.txt`, `shared-helpers.txt`, `modes-tidy.lsp`,
   `modes-vs-derived.txt`.

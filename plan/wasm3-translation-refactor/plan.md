@@ -285,6 +285,8 @@
   - Every function was compared with its predecessor after macro
     expansion and beta-reduction, without the prover: 0 failures
     (`notes/data/T3-tidy/same-bodies.lsp`). Modes unchanged. Gates pass.
+  - Official suite on the final output: 64,013 of 64,018, the same
+    per-script summary as after L4; 255 scripts identical to today's.
   - **For the user to know:** an inversion lemma that fails after a spec
     change now stops certification (before, it was skipped). A shared
     helper keeps the name of its first use (`Step` calls
@@ -628,11 +630,16 @@
 - [ ] Sequence splits: compute the split where the syntax allows it (e.g.
   "values are never `BR`"). Checked by the test suite (no search lemma:
   user decision 2026-12-08).
-- [ ] Run the official test suite on the new output (`make spec SPEC=3.0
+- [x] Run the official test suite on the new output (`make spec SPEC=3.0
   STYLE=idiom`) and compare with today's results (since S5, today's
   output in the same session, [T3-conformance](notes/T3-conformance.md):
   63,937 of 63,949; M4-conformance's 60,447 of 61,193 predates M7).
   Replaces per-rule equivalence theorems (user decision 2026-12-08).
+  Done 2026-12-09 on the output after L1–L4, L7
+  ([T3-tidy](notes/T3-tidy.md), finding 5): 64,013 of 64,018, every
+  script finishes; 255 scripts identical to today's, `call`,
+  `call_indirect` and `return_call_indirect` differ only where today's
+  times out. To be run again after any further change of the output.
 - [x] Line count and readability, before and after, per relation family.
   Done 2026-12-09 ([T3-report](notes/T3-report.md)): 115,762 → 42,788
   lines (37%), per family 26% (execution, binary) to 79% (auxiliary).
