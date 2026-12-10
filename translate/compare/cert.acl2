@@ -1,3 +1,0 @@
-; compare/: the only place the WASM1 tree and the translated W1T tree meet.
-(include-book "kestrel/wasm/portcullis" :dir :system)
-(include-book "../gen/wasm-1.0/portcullis")

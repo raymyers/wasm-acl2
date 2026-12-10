@@ -1,5 +1,5 @@
 {
-  description = "WASM 1.0 ACL2 formalization — certified with ACL2 + the Kestrel community books";
+  description = "WebAssembly semantics in ACL2, translated from SpecTec";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -45,33 +45,37 @@
 
       forAllSystems = f: lib.genAttrs systems (system: f (pkgsFor system));
 
-      # Every community book this tree pulls in with `:dir :system`, scraped
-      # from the sources at eval time so the list cannot drift. Reading the
-      # files during evaluation (rather than passing the tree into the ACL2
-      # derivation) keeps ACL2 out of the rebuild path for ordinary edits: only
-      # a change to the *set of includes* rebuilds it.
-      systemBooks =
-        let
-          lispIn =
-            dir:
-            map (name: dir + "/${name}") (
-              builtins.attrNames (lib.filterAttrs (n: t: t == "regular") (builtins.readDir dir))
-            );
-          sources = lispIn ./. ++ lispIn ./proofs ++ lispIn ./tests;
-          includesIn =
-            file:
-            let
-              parts = builtins.split ''include-book "([^"]+)" :dir :system'' (builtins.readFile file);
-            in
-            map builtins.head (builtins.filter builtins.isList parts);
-        in
-        lib.naturalSort (
-          lib.unique (
-            lib.concatMap includesIn (
-              builtins.filter (f: lib.hasSuffix ".lisp" f || lib.hasSuffix ".acl2" f) sources
-            )
-          )
-        );
+      # Community books certified with ACL2, besides those listed in the acl2
+      # derivation below. This is the list that used to be scraped from the
+      # hand-written WASM 1.0 formalization (removed from main, kept in the
+      # old-phases branch). It is frozen as it was so that the ACL2 derivation
+      # stays the same and is not rebuilt; trimming it costs one rebuild.
+      systemBooks = [
+        "arithmetic-5/top"
+        "ihs/logops-lemmas"
+        "kestrel/bv/bvand"
+        "kestrel/bv/bvashr"
+        "kestrel/bv/bvdiv"
+        "kestrel/bv/bvminus"
+        "kestrel/bv/bvmod"
+        "kestrel/bv/bvmult"
+        "kestrel/bv/bvnot"
+        "kestrel/bv/bvor"
+        "kestrel/bv/bvplus"
+        "kestrel/bv/bvshl"
+        "kestrel/bv/bvshr"
+        "kestrel/bv/bvsx"
+        "kestrel/bv/bvuminus"
+        "kestrel/bv/bvxor"
+        "kestrel/bv/rules"
+        "kestrel/bv/sbvdiv"
+        "kestrel/bv/sbvrem"
+        "kestrel/floats/ieee-floats-as-bvs"
+        "kestrel/floats/round"
+        "kestrel/utilities/forms"
+        "kestrel/wasm/portcullis"
+        "std/util/defaggregate"
+      ];
 
       # The community books carry a couple of unfree-redistributable licenses,
       # which taints nixpkgs' `acl2` whenever books are included. We only build
@@ -181,8 +185,6 @@
               '';
         in
         rec {
-        default = wasm-acl2;
-
         # The ACL2 MCP server with this flake's ACL2 and cert.pl on its PATH
         # (`nix run .#acl2-mcp`; registered for Claude Code in .mcp.json).
         acl2-mcp = acl2-mcp-input.lib.withAcl2 pkgs acl2;
@@ -452,74 +454,10 @@
           };
         });
 
-        # `nix build` == `make all`: certifies top + all 27 proof books + all 15
-        # test books. A successful build *is* the proof that everything checks.
-        wasm-acl2 = pkgs.stdenv.mkDerivation {
-          pname = "wasm-acl2";
-          version = "1.0";
-
-          src = builtins.path {
-            path = ./.;
-            name = "wasm-acl2-source";
-            filter =
-              path: type:
-              let
-                base = baseNameOf path;
-              in
-              !(builtins.elem base [
-                ".git"
-                "result"
-                "translate"
-                "plan"
-              ]);
-          };
-
-          nativeBuildInputs = [
-            acl2
-            pkgs.perl
-            pkgs.which
-            pkgs.hostname
-          ];
-
-          # cert.pl wants a real HOME and a nonempty USER.
-          preBuild = ''
-            export HOME=$TMPDIR/home
-            mkdir -p $HOME
-            export USER=nobody
-            export ACL2_SYSTEM_BOOKS=${acl2}/share/acl2/books
-          '';
-
-          # Build in place: .cert files reference the tree they were made in.
-          buildPhase = ''
-            runHook preBuild
-
-            mkdir -p $out/share/wasm-acl2
-            cp -pR . $out/share/wasm-acl2
-            cd $out/share/wasm-acl2
-
-            make all \
-              ACL2=${acl2}/bin/acl2 \
-              CERT=${acl2}/share/acl2/books/build/cert.pl \
-              JOBS=''${NIX_BUILD_CORES:-4}
-
-            runHook postBuild
-          '';
-
-          installPhase = "true"; # already installed by buildPhase
-
-          meta = {
-            description = "Machine-checked WASM 1.0 operational semantics in ACL2";
-            homepage = "https://github.com/raymyers/wasm-acl2";
-            license = pkgs.lib.licenses.mit;
-            platforms = systems;
-          };
-        };
         }
       );
 
       checks = forAllSystems (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) wasm-acl2;
-
         # Determinism of the SpecTec -> IL step: two independent runs agree,
         # and both equal the IL checked in under translate/il/.
         translate-il =
@@ -576,7 +514,7 @@
             pkgs.perl
             pkgs.which
             pkgs.hostname
-            # tests/oracle: WAT -> wasm, then run it under Node.
+            # translate/tests/oracle: WAT -> wasm, then run it under Node.
             pkgs.wabt
             pkgs.nodejs
             # plan/wasm3-demo: JSCL, Playwright (headless Chromium and Firefox
@@ -602,11 +540,7 @@
               export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
               export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true
 
-              echo "wasm-acl2 dev shell"
-              echo "  make all      certify top + proofs + tests"
-              echo "  make top      certify just the library"
-              echo "  make proofs / make tests"
-              echo "  (cd tests/oracle && bash check-all.sh)   Node.js oracle"
+              echo "wasm-acl2 dev shell: see README.md for the make targets"
             '';
         };
       });
