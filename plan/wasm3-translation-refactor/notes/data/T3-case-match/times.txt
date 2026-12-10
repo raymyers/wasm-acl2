@@ -1,0 +1,30 @@
+# Certification per book (cert.pl -j 4): book, today's output (in make check-3.0), idiom output (from scratch)
+0_1-aux_vars.cert 0.308 0.383
+0_2-aux_num.cert 0.342 0.371
+0_3-aux_seq.cert 0.432 0.502
+1_1-syntax_values.cert 0.658 0.813
+1_2-syntax_types.cert 1.384 1.474
+1_3-syntax_instructions.cert 5.053 6.249
+1_4-syntax_modules.cert 1.021 1.160
+2_0-validation_contexts.cert 1.208 1.359
+2_1-validation_types.cert 1.906 2.058
+2_2-validation_subtyping.cert 1.100 1.193
+2_3-validation_instructions.cert 7.383 6.896
+2_4-validation_modules.cert 1.920 2.353
+3_0-numerics_relaxed.cert 1.308 1.894
+3_1-numerics_scalar.cert 1.547 1.851
+3_2-numerics_vector.cert 3.013 3.483
+4_0-execution_configurations.cert 2.104 2.398
+4_1-execution_values.cert 2.405 2.619
+4_2-execution_types.cert 1.623 1.864
+4_3-execution_instructions.cert 36.290 39.551
+4_4-execution_modules.cert 31.531 33.936
+5_1-binary_values.cert 2.537 3.910
+5_2-binary_types.cert 40.518 42.563
+5_3-binary_instructions.cert 144.547 140.019
+5_4-binary_modules.cert 45.638 51.736
+portcullis.cert 0.265 0.301
+wasm3.cert 2.551 4.638
+sum 338.592 355.574
+idiom only: syntax.cert (131.261s)
+idiom output from scratch: 8:12.54 total

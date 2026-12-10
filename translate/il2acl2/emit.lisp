@@ -10,6 +10,7 @@
 (include-book "top")
 (include-book "compile")
 (include-book "specialize")
+(include-book "idiom")
 (program)
 (set-state-ok t)
 
@@ -33,10 +34,11 @@
         ((consp x) (cons (convert-gsyms (car x) pkg) (convert-gsyms (cdr x) pkg)))
         (t x)))
 
-; Every symbol in generated code must be a W1T, ACL2, or keyword symbol.
+; Every symbol in generated code must be a W1T, ACL2, or keyword symbol (or
+; FTY's, for the FTY types of the style :idiom).
 (defun foreign-symbols (x pkg acc)
   (cond ((and (symbolp x) x (not (eq x t))
-              (not (member-equal (symbol-package-name x) (list pkg "WRT" "ACL2" "KEYWORD" "COMMON-LISP"))))
+              (not (member-equal (symbol-package-name x) (list pkg "WRT" "ACL2" "KEYWORD" "COMMON-LISP" "FTY"))))
          (if (member-eq x acc) acc (cons x acc)))
         ((consp x) (foreign-symbols (cdr x) pkg (foreign-symbols (car x) pkg acc)))
         (t acc)))
@@ -46,19 +48,51 @@
         ((and (consp ev) (eq (car ev) 'mutual-recursion)) (cadr (cadr ev)))
         (t nil)))
 
+; A defun (or a defun of a mutual-recursion) that declares a :guard.
+(defun decls-have-guard (ds)
+  (and (consp ds)
+       (or (and (consp (car ds)) (eq (car (car ds)) 'declare)
+                (consp (cdr (car ds))) (consp (cadr (car ds))) (eq (car (cadr (car ds))) 'xargs)
+                (member-eq :guard (cdr (cadr (car ds)))) t)
+           (decls-have-guard (cdr ds)))))
+
+(defun event-has-guard (ev)
+  (cond ((and (consp ev) (eq (car ev) 'defun) (true-listp ev)) (decls-have-guard (cdddr ev)))
+        ((and (consp ev) (eq (car ev) 'mutual-recursion) (true-listp ev))
+         (or (event-has-guard (cadr ev)) (and (consp (cddr ev)) (event-has-guard (cons 'mutual-recursion (cddr ev))))))
+        (t nil)))
+
 ; each event: (%TRY-LOGIC ev) then (%TRY-GUARDS name); with PROGRAM (config
 ; :program, wasm3 M0) the event as it is, under the book's (program) default
 (defun wrap-try-logic (evs pkg program)
   ;; PROGRAM: nil (the default attempts), t (config :program: the events as
-  ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9)
+  ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9).
   (cond ((endp evs) nil)
+        ;; the FTY types of a unit (style :idiom, fty.lisp) go out as they
+        ;; are, with guards verified (FTY needs that of its functions)
+        ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit)
+              (consp (cdr evs)) (consp (cadr evs)) (eq (car (cadr evs)) :%fty-unit))
+         (wrap-try-logic (cons (append (car evs) (cdr (cadr evs))) (cddr evs)) pkg program))
+        ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit))
+         (append (list '(set-verify-guards-eagerness 1))
+                 (cdr (car evs))
+                 (list (if (eq program t) '(program) '(set-verify-guards-eagerness 0)))
+                 (wrap-try-logic (cdr evs) pkg program)))
         ((eq program t) evs)
         ;; config :memoize events go out as they are
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::memoize)))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
         ;; config :termination lemmas go out as they are
-        ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::defthm)))
+        ((and (consp (car evs)) (member-eq (car (car evs)) (quote (acl2::defthm acl2::defthmd))))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+        ;; an event with a :guard (style :idiom, T3 S3c, S3d): first guard T,
+        ;; which asks nothing of the callers (T3 S3d second pass: for every
+        ;; event, not only helpers), then the guarded version with its guards
+        ;; verified, else as without the guard
+        ((and (natp program) (event-has-guard (car evs)))
+         (list* (list (intern$ "%TRY-GUARDED-T" pkg) program (car evs) :t-first)
+                (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
+                (wrap-try-logic (cdr evs) pkg program)))
         ((natp program)
          (list* (list (intern$ "%TRY-LOGIC-T" pkg) program (car evs))
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
@@ -197,6 +231,19 @@
         ((is (car forms) "REC") (append (typ-defs (cdr (car forms))) (typ-defs (cdr forms))))
         ((is (car forms) "TYP") (cons (cons (second (car forms)) (car forms)) (typ-defs (cdr forms))))
         (t (typ-defs (cdr forms)))))
+
+(defun def-results (forms)
+  ;; alist def id -> its result type id, when that is a type without
+  ;; arguments (style :idiom: record reads, compile.lisp exp-record-id)
+  (cond ((endp forms) nil)
+        ((is (car forms) "REC") (append (def-results (cdr (car forms))) (def-results (cdr forms))))
+        ((is (car forms) "DEF")
+         (mv-let (ps more) (def-parts (car forms))
+           (declare (ignore ps))
+           (if (and (consp more) (typ-var-id (car more)))
+               (acons (second (car forms)) (typ-var-id (car more)) (def-results (cdr forms)))
+             (def-results (cdr forms)))))
+        (t (def-results (cdr forms)))))
 
 (defun rel-defs (forms)
   ;; alist relation id -> its REL form (output variants on demand, wasm3 M5)
@@ -648,6 +695,11 @@
 ;   (:version "1.0" :pkg "W1T" :il "il/wasm-1.0.il.sexp"
 ;    :config "config/wasm-1.0.lsp" :outdir "gen/wasm-1.0/" :book "wasm1")
 ; Paths are relative to translate/; outdir is two levels below it.
+; :style :idiom (optional; plan/wasm3-translation-refactor T3) selects the
+; idiomatic output, written next to today's (gen/wasm-<v>-idiom/, package
+; W<major>S); without it the output is today's. Phase 1 records it in the
+; compilation context as :style. With it, run-idiom.lsp then puts the FTY
+; types into the parts (il2acl2/fty.lisp, fty-idiom) before phase 2.
 (defun tgt (k target) (cadr (member k target)))
 
 ; Returns (mv erp state); stores the compiled results in state global
@@ -659,6 +711,43 @@
         ((equal (symbol-package-name (intern$ (car names) "WRT")) "WRT")
          (cons (intern$ (car names) "WRT") (wrt-symbols (cdr names))))
         (t (wrt-symbols (cdr names)))))
+
+; The forms phase 1 compiles (the IL with the config's patches and variants,
+; higher-order arguments specialized) and the compilation context: (list forms
+; spec cx), spec being specialize-fn-args' three values. Also used by
+; translate/idiom/fty (plan/wasm3-translation-refactor T1).
+(defun phase1-prep (forms hints config rt-names)
+  (let* ((forms (apply-variants (apply-patches forms (config-entries config :il-patch))
+                                (config-entries config :il-variant)))
+         (spec (mv-list 3 (specialize-fn-args forms)))
+         (forms (first spec)))
+    (list forms spec
+          (list (cons :tbl (mangle-table forms))
+                (cons :overrides (config-overrides config))
+                (cons :split-rules (split-rules (config-entries config :split)))
+                (cons :inverses (all-inverse-pairs hints config))
+                (cons :sized (sized-pairs (config-entries config :sized)))
+                (cons :decreasing (decreasing-pairs (config-entries config :decreasing)))
+                (cons :rel-overrides (rel-override-alist (config-entries config :rel-override)))
+                (cons :memo (memo-rels (config-entries config :memoize)))
+                (cons :memo-no-inline (memo-no-inline (config-entries config :memoize)))
+                (cons :declared-modes (append (declared-mode-pairs (config-entries config :modes))
+                                             (override-mode-pairs (config-entries config :rel-override))))
+                (cons :witness-ok (memo-rels (config-entries config :witness)))
+                (cons :fuel-rels (memo-rels (config-entries config :fuel)))
+                (cons :size-rank-defs (size-rank-defs (config-entries config :size-rank)))
+                (cons :terminations (termination-alist (config-entries config :termination)))
+                (cons :search-start (consp (config-entries config :search-start)))
+                (cons :constant-iter (consp (config-entries config :constant-iter)))
+                (cons :tests-first-defs (size-rank-defs (config-entries config :tests-first)))
+                (cons :rt-names rt-names)
+                (cons :keep-variants (keep-variant-pairs (config-entries config :keep-variant)))
+                (cons :given-entries (given-entry-alist (config-entries config :given-entry)))
+                (cons :typ-defs (typ-defs forms))
+                (cons :def-results (def-results forms))
+                (cons :rel-defs (rel-defs forms))
+                (cons :gram-defs (gram-defs forms))
+                (cons :opt-defs (opt-result-defs forms))))))
 
 (defun gen-phase1-1 (target decls rt-names state)
   (let ((il-file (tgt :il target)) (config-file (tgt :config target))
@@ -675,40 +764,18 @@
             (if cerrs
                 (mv (msg "Config entries that do not match the IL, or unclassified builtins (~s0):~|~x1" config-file cerrs) state)
             (let* ((config (car cfg))
-                   (forms (apply-variants (apply-patches forms (config-entries config :il-patch))
-                                         (config-entries config :il-variant)))
-                   (spec (mv-list 3 (specialize-fn-args forms)))
-                   (forms (first spec))
-                   (cx (list (cons :tbl (mangle-table forms))
-                             (cons :overrides (config-overrides config))
-                             (cons :split-rules (split-rules (config-entries config :split)))
-                             (cons :inverses (all-inverse-pairs hints config))
-                             (cons :sized (sized-pairs (config-entries config :sized)))
-                             (cons :decreasing (decreasing-pairs (config-entries config :decreasing)))
-                             (cons :rel-overrides (rel-override-alist (config-entries config :rel-override)))
-                             (cons :memo (memo-rels (config-entries config :memoize)))
-                             (cons :memo-no-inline (memo-no-inline (config-entries config :memoize)))
-                             (cons :declared-modes (append (declared-mode-pairs (config-entries config :modes))
-                                                          (override-mode-pairs (config-entries config :rel-override))))
-                             (cons :witness-ok (memo-rels (config-entries config :witness)))
-                             (cons :fuel-rels (memo-rels (config-entries config :fuel)))
-                             (cons :size-rank-defs (size-rank-defs (config-entries config :size-rank)))
-                             (cons :terminations (termination-alist (config-entries config :termination)))
-                             (cons :search-start (consp (config-entries config :search-start)))
-                             (cons :constant-iter (consp (config-entries config :constant-iter)))
-                             (cons :tests-first-defs (size-rank-defs (config-entries config :tests-first)))
-                             (cons :rt-names rt-names)
-                             (cons :keep-variants (keep-variant-pairs (config-entries config :keep-variant)))
-                             (cons :given-entries (given-entry-alist (config-entries config :given-entry)))
-                             (cons :typ-defs (typ-defs forms))
-                             (cons :rel-defs (rel-defs forms))
-                             (cons :gram-defs (gram-defs forms))
-                             (cons :opt-defs (opt-result-defs forms)))))
+                   (prep (phase1-prep forms hints config rt-names))
+                   (forms (first prep))
+                   (spec (second prep))
+                   (cx (acons :style (tgt :style target) (third prep))))
               (mv-let (parts builtins skipped cx)
                 (let ((files (or (decl-files decls nil) (list "all"))))
                   (cforms-parts forms (suffix-min (form-file-indices forms decls files) (1- (len files)))
                                 files nil nil nil cx))
-                (let* ((events (part-events parts))
+                (let* ((parts (if (eq (tgt :style target) :idiom)
+                                  (idiom-parts parts) ; rule heads as CASE-MATCH (idiom.lisp)
+                                parts))
+                       (events (part-events parts))
                        (names (prog2$ (cw "~%il2acl2: ~x0 events, ~x1 builtins/overrides, ~x2 forms not translated, stubs: ~x3~%unsupported constructs (~x4):~%~x5~%"
                                (len events) (len builtins) (len skipped)
                                (reverse (cx-get :stubs cx)) (len (cx-get :errs cx))
@@ -726,9 +793,13 @@
                                                   :kept-variants (cx-get :kept-names cx)
                                                   :kept-dropped (remove-duplicates-equal (cx-get :kept-dropped cx))
                                                   :partial (cx-get :partial cx)
+                                                  :fn-types (cx-get :fn-types cx)
+                                                  :helper-fns (cx-get :helper-fns cx)
                                                   :errs (reverse (cx-get :errs cx))
                                                   :config config
                                                   :target target
+                                                  :prep prep
+                                                  :rt-names rt-names
                                                   :parts parts
                                                   :specialized (second spec)
                                                   :ho-dropped (third spec)
@@ -785,18 +856,24 @@
            (forms (wrap-try-logic (convert-gsyms (cdr (car parts)) pkg) pkg program)))
       (mv-let (erp state)
         (write-file (concatenate 'string (tgt :outdir target) book ".lisp")
-                    (list (concatenate 'string "; GENERATED by translate/il2acl2 from translate/" (tgt :il target)
+                    (list* (concatenate 'string "; GENERATED by translate/il2acl2 from translate/" (tgt :il target)
                                        ": the forms of " (car (car parts)) ".spectec.")
                           (concatenate 'string "; Do not edit. The header of " (tgt :book target)
                                        ".lisp lists builtins, overrides, stubs and dropped rules.")
                           ""
                           (concatenate 'string "(in-package \"" pkg "\")")
                           ""
-                          (concatenate 'string "(include-book \"" prev "\")")
-                          ""
-                          (if (eq program t) "(program) ; config :program" "(set-verify-guards-eagerness 0)")
-                          "(set-bogus-mutual-recursion-ok t) ; stubbed members of a rec group"
-                          "")
+                          ;; style :idiom: the FTY types (fty.lisp), in the first part, before
+                          ;; the include of the runtime (so that the include last in a part is
+                          ;; the one before it, as tests/sem/modes-lib reads it)
+                          (append
+                           (and (eq (tgt :style target) :idiom) (search "/" prev)
+                                (list "(include-book \"centaur/fty/top\" :dir :system)"))
+                           (list (concatenate 'string "(include-book \"" prev "\")")
+                                 ""
+                                 (if (eq program t) "(program) ; config :program" "(set-verify-guards-eagerness 0)")
+                                 "(set-bogus-mutual-recursion-ok t) ; stubbed members of a rec group"
+                                 "")))
                     forms state)
         (if erp (mv erp state)
           (write-parts (cdr parts) book target program state))))))
@@ -804,6 +881,11 @@
 ; --- Phase 2 -----------------------------------------------------------
 
 ; Runs with the target's package current (symbols print unqualified).
+(defun shared-strings (al)
+  (if (endp al) nil
+    (cons (concatenate 'string (cdr (car (car al))) " " (cdr (cdr (car al))))
+          (shared-strings (cdr al)))))
+
 (defun gen-phase2 (state)
   (let* ((g (@ il2acl2-gen))
          (events (cadr (member :events g)))
@@ -823,6 +905,8 @@
          (rt-missing (cadr (member :rt-missing g)))
          (specialized (cadr (member :specialized g)))
          (ho-dropped (cadr (member :ho-dropped g)))
+         (derived-checks (cadr (member :derived-checks g)))
+         (shared-helpers (cadr (member :shared-helpers g)))
          (pkg (tgt :pkg target))
          (header
           (append
@@ -884,6 +968,19 @@
            (list ";" "; Rules dropped from the R/SPLIT variants of multi-mode relations (their"
                  "; output is not computable from the inputs; the R check variants keep them):")
            (comment-lines ";   " incomplete)
+           ;; style :idiom (T3 L2; idiom config :derived-check)
+           (if derived-checks
+               (append (list ";" "; Derived checks (idiom config :derived-check): the relation is a function of"
+                             "; its inputs, so its check variant R is (equal (R/SPLIT inputs) (list output))"
+                             "; and has no rule functions of its own:")
+                       (comment-lines ";   " (list (join-words (strip-cars derived-checks)))))
+             nil)
+           ;; style :idiom (T3 L3; idiom.lisp, share-helpers)
+           (if shared-helpers
+               (append (list ";" "; Shared helpers: a generated helper with the definition of an earlier one"
+                             "; is not emitted, and its callers call the earlier one (gone kept):")
+                       (comment-lines ";   " (shared-strings (reverse shared-helpers))))
+             nil)
            (list ";" "; Not translated yet:")
            (comment-lines ";   " (skipped-summary skipped))
            (list ";" "; Parts (one book per source file, in IL order; each includes the one before):")

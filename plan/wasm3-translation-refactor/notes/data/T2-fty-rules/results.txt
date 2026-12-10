@@ -1,0 +1,40 @@
+T2: the sample rules in FTY style (translate/idiom/fty-style/), 2026-12-08,
+ACL2 master.
+
+Non-blank, non-comment lines per function (helpers counted separately):
+  rule                 case-match (sample.lisp)   FTY (sample-fty.lisp)
+  1 select-true                  6                        10
+  2 binop-val                    6                        15
+  3 br_table-lt                  6                        11
+  4 br-label-zero               12                        12
+  8 Instr_ok/block              10                        12
+  10 Binstr (12 alts)           44                        49
+  helpers: case-match optionp 3, val-prefix-len 4;
+           FTY val? 3, num-kind? 4, control-kind? 4, vals-prefix-len 5,
+           plus 4 lemmas for guards (labelidx-p-of-nth, instr-p-of-nth,
+           instr-list-p-of-nthcdr, natp-when-n-p + natp-of-instr-label->n).
+
+Certification:
+  sample-fty         3.97 s   (all six functions admitted; rules 1, 3, 4
+                               guard-verified; rule 2 :verify-guards nil
+                               because $binop_'s guard is not verified;
+                               8, 10 program mode)
+  sample-fty-check  14.77 s
+
+Checks:
+  rule 1   theorem, equal to W3T::STEP_PURE/R-SELECT-TRUE under
+           (instr-list-p instrs): 12.07 s
+  rules 2-4  30940 test lists (every list of 1-4 instructions from a pool of
+           13): no disagreement with the generated rules 2, 3 and with
+           rule 4's case-match twin; rule 2 applies to 5 lists, rule 3 to
+           1, rule 4 to 2
+  rules 8, 10  the sample's cases (16 and 26): no disagreement
+
+Proof attempts that did not finish (each stopped by hand or by
+with-prover-time-limit):
+  rule 2 vs generated, instr-p opened for each of 3 elements     >10 min
+  rule 2, family lemmas instead, num_-p/binop_-p disabled         120 s limit (447 goals)
+  rule 3 vs generated                                             120 s limit (rewriter)
+  rule 4 vs case-match twin                                       120 s limit (linear arithmetic)
+  rule 1 vs case-match twin without T1's bridge                   200 s, needing a
+           shape lemma per kind and a type fact per field, unfinished

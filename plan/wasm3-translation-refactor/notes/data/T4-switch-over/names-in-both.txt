@@ -1,0 +1,10 @@
+T4-CHK functions in both: 107; only in today's: 10; not functions (variables,
+theorem names, ...): 23
+T4-ONLY 
+("STEP/ITER20" "STEP/MATCH13" "STEP/MATCH232"
+               "STEP/MATCH248" "STEP/MATCH71"
+               "STEP/MATCH89" "STEP_READ/MATCH805"
+               "STEP_READ/MATCH824"
+               "STEP_READ/SPLIT/MATCH554"
+               "STEP_READ/SPLIT/MATCH573")
+

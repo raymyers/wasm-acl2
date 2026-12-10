@@ -1,0 +1,26 @@
+# non-blank lines per part: before (cb1911e) / after
+0_1-aux_vars.lisp                       133    133
+0_2-aux_num.lisp                         33     30
+0_3-aux_seq.lisp                        258    205
+1_1-syntax_values.lisp                 1265   1214
+1_2-syntax_types.lisp                  2514   2138
+1_3-syntax_instructions.lisp           6849   6711
+1_4-syntax_modules.lisp                 893    838
+2_0-validation_contexts.lisp            527    443
+2_1-validation_types.lisp              2516   2221
+2_2-validation_subtyping.lisp           344    301
+2_3-validation_instructions.lisp       6178   5499
+2_4-validation_modules.lisp            1787   1467
+3_0-numerics_relaxed.lisp                71     67
+3_1-numerics_scalar.lisp                628    589
+3_2-numerics_vector.lisp               4337   3233
+4_0-execution_configurations.lisp      1623   1559
+4_1-execution_values.lisp               771    694
+4_2-execution_types.lisp                 46     41
+4_3-execution_instructions.lisp        6370   4898
+4_4-execution_modules.lisp             1840   1451
+5_1-binary_values.lisp                  799    579
+5_2-binary_types.lisp                  1137    761
+5_3-binary_instructions.lisp          10296   7393
+5_4-binary_modules.lisp                4501   3078
+total                                 55716  45543

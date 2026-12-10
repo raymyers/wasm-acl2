@@ -204,3 +204,64 @@
 (defmacro %try-guards-t (secs name)
   `(make-event '(:or (with-prover-time-limit ,secs (with-prover-step-limit 100000 (verify-guards ,name)))
                      (value-triple :guards-not-verified))))
+
+; ---------------------------------------------------------------------
+; Guards from the relations' and defs' signatures (the idiomatic output,
+; plan/wasm3-translation-refactor T3 S3c). EV declares a :guard, such as
+; (and (context-p c) (instr-p i)). (%try-guarded-t secs ev): EV in logic
+; mode with its guards verified, within SECONDS and the step limits;
+; otherwise EV without the guard, as %TRY-LOGIC-T. A guard is so either
+; verified or absent: a guard that does not verify would only stop the
+; verification of every caller.
+(defun %drop-guard-decls (l)
+  (declare (xargs :guard t))
+  (cond ((atom l) l)
+        ((and (consp (car l)) (eq (car (car l)) 'declare) (true-listp (car l))
+              (consp (cdr (car l))) (null (cddr (car l)))
+              (consp (cadr (car l))) (eq (car (cadr (car l))) 'xargs)
+              (equal (cdr (cadr (car l))) (list :guard (car (cddr (cadr (car l)))))))
+         (%drop-guard-decls (cdr l)))
+        (t (cons (car l) (%drop-guard-decls (cdr l))))))
+
+(defun %unguarded-defuns (ds)
+  (declare (xargs :guard t))
+  (if (atom ds) nil
+    (cons (if (and (consp (car ds)) (consp (cdr (car ds))) (consp (cddr (car ds))))
+              (list* (car (car ds)) (cadr (car ds)) (caddr (car ds)) (%drop-guard-decls (cdddr (car ds))))
+            (car ds))
+          (%unguarded-defuns (cdr ds)))))
+
+(defun %unguarded (ev)
+  (declare (xargs :guard t))
+  (if (and (consp ev) (eq (car ev) 'mutual-recursion))
+      (cons 'mutual-recursion (%unguarded-defuns (cdr ev)))
+    (car (%unguarded-defuns (list ev)))))
+
+(defun %ev-name (ev)
+  (declare (xargs :guard t))
+  (if (and (consp ev) (eq (car ev) 'mutual-recursion) (consp (cdr ev)) (consp (cadr ev)) (consp (cdr (cadr ev))))
+      (cadr (cadr ev))
+    (and (consp ev) (consp (cdr ev)) (cadr ev))))
+
+; With T-FIRST, (%try-guarded-t secs ev :t-first) first admits EV without
+; the guard and verifies guard T, which asks nothing of the callers, and only
+; then tries EV with its guard (T3 S3d: first for helpers, whose guard is a
+; means, not part of the spec; then for every guarded event). (No new
+; function here: each name rt defines is in the packages of the outputs.)
+(defmacro %try-guarded-t (secs ev &optional t-first)
+  `(make-event '(:or ,@(and t-first
+                            (list (%timed secs (list 'with-prover-step-limit 200000
+                                                     (list 'progn (%logic-version (%unguarded ev))
+                                                           (list 'with-prover-step-limit 100000
+                                                                 (list 'verify-guards (%ev-name ev))))))))
+                     ,(%timed secs (list 'with-prover-step-limit 200000
+                                         (list 'progn (%logic-version ev)
+                                               (list 'with-prover-step-limit 100000
+                                                     (list 'verify-guards (%ev-name ev))))))
+                     ,@(%timed-alts secs
+                         (list* (list 'with-prover-step-limit 200000 (%logic-version (%unguarded ev)))
+                                (list 'with-prover-step-limit 2000000 (%gz-version (%unguarded ev)))
+                                (and (consp ev) (eq (car ev) 'defun) (consp (cdr ev)) (consp (cddr ev))
+                                     (true-listp (caddr ev))
+                                     (%measure-alts (%unguarded ev) (caddr ev)))))
+                     ,(%program-version (%unguarded ev)))))

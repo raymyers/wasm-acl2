@@ -1,0 +1,10 @@
+# $ACL2 < same.lsp, on the certified output after L4: the summaries of its last events
+Form:  ( DEFTHM FLAG-LEMMA-FOR-SEARCH21-SAME ...)
+Form:  ( DEFTHM STEP-SAME ...)
+Time:  0.00 seconds (prove: 0.00, print: 0.00, other: 0.00)
+Form:  ( MAKE-EVENT (FLAG::FLAG-DEFTHM-FN ...))
+Time:  1.96 seconds (prove: 1.90, print: 0.05, other: 0.01)
+Prover steps counted:  543329
+Form:  ( DEFTHM SAME-IS-PROVED ...)
+Time:  0.00 seconds (prove: 0.00, print: 0.00, other: 0.00)
+ SAME-IS-PROVED

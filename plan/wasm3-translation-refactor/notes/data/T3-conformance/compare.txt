@@ -1,0 +1,2 @@
+DIFFERS call_indirect: 2 T7-CMD lines
+scripts with identical command results: 257; differing: 1

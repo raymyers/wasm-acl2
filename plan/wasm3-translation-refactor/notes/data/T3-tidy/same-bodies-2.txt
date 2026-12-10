@@ -1,0 +1,2 @@
+SAME-SUMMARY old functions 1761, new functions 1761, text identical
+1678, changed and equal after beta-reduction 83, failures 0

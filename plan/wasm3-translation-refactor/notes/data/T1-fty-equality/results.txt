@@ -1,0 +1,29 @@
+T1 equality theorems: certification of the generated <book>-equal.lisp
+(ACL2 master, 2026-12-08; the CERTIFY-BOOK time from each .cert.out; the
+included FTY book and 3.0 books were already certified).
+
+book                                  DEFTHM forms   time (s)   prove (s)
+typeuse/typeuse-100-equal                  15           3.02        0.23
+records/moduleinst-100-equal               23           7.25        4.30
+ref/ref-100-equal                           7           2.75        0.04
+instr-116-equal                            50          55.43       50.14   (flag proof 50.30)
+instr-split-8-equal                        94          21.83       17.88
+instr-split-16-equal                       73          22.22       18.69
+instr-split-32-equal                       64          25.53       22.14
+instr-split-spec-equal                     76          24.31       20.99   (flag proof ~20.7)
+
+support/equal-support                       -           0.41        -
+
+Dead ends, on instr-split-spec unless noted (each stopped by hand):
+  induction on the W3T clique, both recognizers enabled (instr-116)
+      472 induction cases; stopped after >10 min
+  families and INSTR-FAMILY enabled in the flag proof
+      no progress after 40 min
+  family lemma with hypothesis (equal (instr-family (car x)) k)
+      INSTR-FAMILY enabled: VEC family >10 min; disabled: CONTROL alone 550 s
+  family lemma with (member-equal (car x) 'tags)
+      VEC family >10 min
+  family recognizer enabled instead of :expand
+      one VEC case (VUNOP) out of a 30 s limit; with :expand 0.42 s
+  no lemma for the last family (defflexsum's default case)
+      flag proof out of a 120 s limit on that case (subsumption)

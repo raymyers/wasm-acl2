@@ -1,0 +1,50 @@
+10,11c10,13
+<  + ACL2 Version 8.7                                                     +
+<  +   built August 12, 2026  00:46:05.                                   +
+---
+>  + ACL2 Version 8.7+ (a development snapshot based on ACL2 Version 8.7) +
+>  +   built December 8, 2026  07:19:30.                                  +
+>  +   (Note from the environment when this executable was saved:         +
+>  +    acl2/acl2 fa78e6b1fecc779390e2196683aca9e338fe39fa)               +
+21c23
+<   "<store>/acl2-with-wasm-books-8.7/share/acl2/books/")).
+---
+>   "<store>/acl2-next-with-books-8.7-unstable-2026-12-08/share/acl2/books/")).
+30c32
+<   "<store>/acl2-with-wasm-books-8.7/share/acl2/books/")).
+---
+>   "<store>/acl2-next-with-books-8.7-unstable-2026-12-08/share/acl2/books/")).
+39c41
+<  "t0-87/translate/gen/wasm-3.0/portcullis.lisp"
+---
+>  "t0-master/translate/gen/wasm-3.0/portcullis.lisp"
+47,48c49,50
+< Time:  2.23 seconds (prove: 0.00, print: 0.01, other: 2.23)
+<  "t0-87/translate/tests/spec/t7-lib-3.0.lisp"
+---
+> Time:  2.36 seconds (prove: 0.00, print: 0.00, other: 2.35)
+>  "t0-master/translate/tests/spec/t7-lib-3.0.lisp"
+54c56
+<   "<store>/acl2-with-wasm-books-8.7/share/acl2/books/")).
+---
+>   "<store>/acl2-next-with-books-8.7-unstable-2026-12-08/share/acl2/books/")).
+275,288c277,280
+< W3T !>>T7-TRY :ASSERT_RETURN
+< T7-CMD :ASSERT_RETURN T
+<  :OK
+< W3T !>>T7-TRY :ASSERT_RETURN
+< T7-CMD :ASSERT_RETURN T
+<  :OK
+< W3T !>>T7-TRY :ASSERT_RETURN
+< T7-CMD :ASSERT_RETURN T
+<  :OK
+< W3T !>>T7-TRY :ASSERT_RETURN
+< T7-CMD :ASSERT_RETURN T
+<  :OK
+< W3T !>>T7-TRY :ASSERT_RETURN
+< T7-EXIT 137
+---
+> fatal error encountered in SBCL pid 39166 pthread 0x16fbdf000:
+> Can't handle sig11 in non-lisp thread 0x16fbdf000 @ 0x0
+> 
+> T7-EXIT 124

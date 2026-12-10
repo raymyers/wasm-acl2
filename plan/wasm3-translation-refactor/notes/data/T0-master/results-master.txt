@@ -1,0 +1,27 @@
+## check-3.0
+T3 builtins (3.0): 26 of 26 cases hold.
+T3 numerics (3.0): 8724 of 8724 vectors agree with the WASM engine
+T3 SIMD (3.0): 1008 of 1008 vectors agree with the WASM engine (480
+T3 SIMD (3.0) full profile: 480 of 480 relaxed vectors give V8's own
+T5 subtyping (3.0): 46 of 46 cases right (encodings T).
+T6 instruction typing (3.0): 24 of 24 cases agree with V8 (encodings
+gen/wasm-3.0 certified; stubs: 0
+MODES-MATCH-MANIFEST
+## engine check
+engine: no skip-proofs, no defaxiom in 36 book(s)
+## demo check
+chromium: PASS "hello from JSCL: 3" 
+firefox: PASS "hello from JSCL: 3" 
+check-extract: two runs identical (34 files)
+W3-VECTORS numerics: 8724 of 8724 vectors agree (8015 from 1.0, 709 2.0-only), 228 ms
+W3-VECTORS simd: 1008 of 1008 vectors agree (480 relaxed, deterministic profile); full profile 480 of 480; 349 ms
+W3-UNITS 119 of 119 shim unit tests agree with ACL2
+W4-HOST PASS host module env registered: :OK
+W4-HOST PASS guest instantiated with env.inc imported: :OK
+W4-HOST PASS f(20) = ((:CONST (:I32) 42)) (want (2 * (20 + 1)) = 42), 8 ms
+W4-HOST PASS host saw (distinct calls) env.inc(20)
+W4-HOST PASS default host: f(20) stops at the host call (((:FRAME_%{%}% 1 (:%REC (:LOCALS ((:CONS...)
+W4-CONF total: all agree; 6896/6896 commands in agreeing scripts
+W5-SMOKE all passed
+W6-LINES all passed
+W8-CHAINS all 6 programs match the hand-written chains (33 steps)

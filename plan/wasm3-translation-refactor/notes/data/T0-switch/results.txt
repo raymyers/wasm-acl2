@@ -1,0 +1,114 @@
+## check-3.0
+T3 builtins (3.0): 26 of 26 cases hold.
+T3 numerics (3.0): 8724 of 8724 vectors agree with the WASM engine
+T3 SIMD (3.0): 1008 of 1008 vectors agree with the WASM engine (480
+T3 SIMD (3.0) full profile: 480 of 480 relaxed vectors give V8's own
+T5 subtyping (3.0): 46 of 46 cases right (encodings T).
+T6 instruction typing (3.0): 24 of 24 cases agree with V8 (encodings
+gen/wasm-3.0 certified; stubs: 0
+:MODES-MATCH-MANIFEST
+## engine check
+engine: no skip-proofs, no defaxiom in 36 book(s)
+## demo check
+chromium: PASS "hello from JSCL: 3" 
+firefox: PASS "hello from JSCL: 3" 
+check-extract: two runs identical (34 files)
+W3-VECTORS numerics: 8724 of 8724 vectors agree (8015 from 1.0, 709 2.0-only), 233 ms
+W3-VECTORS simd: 1008 of 1008 vectors agree (480 relaxed, deterministic profile); full profile 480 of 480; 356 ms
+W3-UNITS 119 of 119 shim unit tests agree with ACL2
+W4-HOST PASS host module env registered: :OK
+W4-HOST PASS guest instantiated with env.inc imported: :OK
+W4-HOST PASS f(20) = ((:CONST (:I32) 42)) (want (2 * (20 + 1)) = 42), 9 ms
+W4-HOST PASS host saw (distinct calls) env.inc(20)
+W4-HOST PASS default host: f(20) stops at the host call (((:FRAME_%{%}% 1 (:%REC (:LOCALS ((:CONS...)
+W4-CONF i32: AGREE 458/458 commands (node: 458 commands, 458 pass, 0 crash), 1447 ms
+W4-CONF i64: AGREE 414/414 commands (node: 414 commands, 414 pass, 0 crash), 1159 ms
+W4-CONF f32: AGREE 2512/2512 commands (node: 2512 commands, 2512 pass, 0 crash), 4715 ms
+W4-CONF f64: AGREE 2512/2512 commands (node: 2512 commands, 2512 pass, 0 crash), 4392 ms
+W4-CONF memory: AGREE 86/86 commands (node: 86 commands, 86 pass, 0 crash), 375 ms
+W4-CONF br_table: AGREE 186/186 commands (node: 186 commands, 186 pass, 0 crash), 7285 ms
+W4-CONF simd--simd_i32x4_arith: AGREE 194/194 commands (node: 194 commands, 194 pass, 0 crash), 508 ms
+W4-CONF simd--simd_lane: AGREE 369/369 commands (node: 369 commands, 369 pass, 0 crash), 823 ms
+W4-CONF gc--struct: AGREE 29/29 commands (node: 29 commands, 29 pass, 0 crash), 128 ms
+W4-CONF gc--i31: AGREE 72/72 commands (node: 72 commands, 72 pass, 0 crash), 197 ms
+W4-CONF exceptions--try_table: AGREE 64/64 commands (node: 64 commands, 64 pass, 0 crash), 523 ms
+W4-CONF total: all agree; 6896/6896 commands in agreeing scripts
+W5-SMOKE chromium PASS page ready in 870 ms (Worker: wasm3.js + jscl.js 484 ms, ready message after 529 ms)
+W5-SMOKE chromium PASS factorial/fac(20): semantics ok i64:2432902008176640000 [240 steps, 240 ms] native ok i64:2432902008176640000 [0.00 ms]
+W5-SMOKE chromium PASS float/hypot(1.5, 2): semantics ok f64:4612811918334230528 [11 steps, 6 ms] native ok f64:4612811918334230528 [0.00 ms]
+W5-SMOKE chromium PASS memory/squares(10): semantics ok i32:285 [321 steps, 258 ms] native ok i32:285 [0.10 ms]
+W5-SMOKE chromium PASS gc/f(3, 4): semantics ok i32:15 [17 steps, 9 ms] native ok i32:15 [0.00 ms]
+W5-SMOKE chromium PASS exception/safe(-7): semantics ok i32:993 [22 steps, 18 ms] native ok i32:993 [0.00 ms]
+W5-SMOKE chromium PASS print/squares(4): semantics ok  [72 steps, 53 ms] native ok  [0.20 ms]; prints ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"] / native ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"]
+W5-SMOKE chromium PASS simd/dot(5, 6, 7, 8): semantics ok i32:70 [24 steps, 13 ms] native ok i32:70 [0.00 ms]
+W5-SMOKE chromium PASS exception/unsafe(-7): semantics exception [16 steps, 8 ms] native exception [0.00 ms]
+W5-SMOKE chromium PASS float/third(10): semantics ok f32:1077936128 [6 steps, 3 ms] native ok f32:1077936128 [0.10 ms]
+W5-SMOKE chromium PASS fuel: fac(20) with fuel 50 -> fuel after 50 steps
+W5-SMOKE chromium PASS stop: state before running, after stopped; fresh Worker ready in 801 ms; then fac(20) ok i64:2432902008176640000
+W5-SMOKE chromium PASS step mode fac(20): Step x100 -> 100 steps; Run to end -> 240 steps (straight Run to end 240), ok i64:2432902008176640000 (straight ok i64:2432902008176640000, native ok i64:2432902008176640000); worker 0.78 ms/step
+W5-SMOKE chromium PASS W8 rule chains: 17/17 steps of gc f(3, 4) show a non-empty chain (last: Step/pure › Step_pure/frame-vals)
+W5-SMOKE chromium PASS step mode gc f(3, 4): 17 Step clicks to the normal form, 17 steps (Run to end 17), ok i32:15 (native ok i32:15); 33 ms per click (UI round trip)
+W5-SMOKE chromium PASS step mode memory squares(3): first changed bytes after step 28: [{"addr":4,"new":"1"}]
+W5-SMOKE chromium PASS W6 lines fac(3): 37/37 highlighted lines as written by hand (printed by wabt from the bytes; label "highlight: a display aid, not part of the semantics"); 33 ms per click
+W5-SMOKE chromium PASS W6 breakpoint on line 21: Run to end stops after step 14 on line 21 (want 14, 21); Next line -> step 15, line 8 (want 15, 8)
+W5-SMOKE chromium PASS print host, stepping (15 Step x5 requests, 72 steps): semantics ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"], native ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"]
+W5-SMOKE chromium PASS page errors: none
+W5-SMOKE firefox PASS page ready in 1042 ms (Worker: wasm3.js + jscl.js 534 ms, ready message after 601 ms)
+W5-SMOKE firefox PASS factorial/fac(20): semantics ok i64:2432902008176640000 [240 steps, 421 ms] native ok i64:2432902008176640000 [0.00 ms]
+W5-SMOKE firefox PASS float/hypot(1.5, 2): semantics ok f64:4612811918334230528 [11 steps, 11 ms] native ok f64:4612811918334230528 [0.00 ms]
+W5-SMOKE firefox PASS memory/squares(10): semantics ok i32:285 [321 steps, 408 ms] native ok i32:285 [0.00 ms]
+W5-SMOKE firefox PASS gc/f(3, 4): semantics ok i32:15 [17 steps, 17 ms] native ok i32:15 [0.00 ms]
+W5-SMOKE firefox PASS exception/safe(-7): semantics ok i32:993 [22 steps, 31 ms] native ok i32:993 [1.00 ms]
+W5-SMOKE firefox PASS print/squares(4): semantics ok  [72 steps, 87 ms] native ok  [0.00 ms]; prints ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"] / native ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"]
+W5-SMOKE firefox PASS simd/dot(5, 6, 7, 8): semantics ok i32:70 [24 steps, 22 ms] native ok i32:70 [0.00 ms]
+W5-SMOKE firefox PASS exception/unsafe(-7): semantics exception [16 steps, 15 ms] native exception [1.00 ms]
+W5-SMOKE firefox PASS float/third(10): semantics ok f32:1077936128 [6 steps, 4 ms] native ok f32:1077936128 [0.00 ms]
+W5-SMOKE firefox PASS fuel: fac(20) with fuel 50 -> fuel after 50 steps
+W5-SMOKE firefox PASS stop: state before running, after stopped; fresh Worker ready in 839 ms; then fac(20) ok i64:2432902008176640000
+W5-SMOKE firefox PASS step mode fac(20): Step x100 -> 100 steps; Run to end -> 240 steps (straight Run to end 240), ok i64:2432902008176640000 (straight ok i64:2432902008176640000, native ok i64:2432902008176640000); worker 1.32 ms/step
+W5-SMOKE firefox PASS W8 rule chains: 17/17 steps of gc f(3, 4) show a non-empty chain (last: Step/pure › Step_pure/frame-vals)
+W5-SMOKE firefox PASS step mode gc f(3, 4): 17 Step clicks to the normal form, 17 steps (Run to end 17), ok i32:15 (native ok i32:15); 33 ms per click (UI round trip)
+W5-SMOKE firefox PASS step mode memory squares(3): first changed bytes after step 28: [{"addr":4,"new":"1"}]
+W5-SMOKE firefox PASS W6 lines fac(3): 37/37 highlighted lines as written by hand (printed by wabt from the bytes; label "highlight: a display aid, not part of the semantics"); 35 ms per click
+W5-SMOKE firefox PASS W6 breakpoint on line 21: Run to end stops after step 14 on line 21 (want 14, 21); Next line -> step 15, line 8 (want 15, 8)
+W5-SMOKE firefox PASS print host, stepping (15 Step x5 requests, 72 steps): semantics ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"], native ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"]
+W5-SMOKE firefox PASS page errors: none
+W5-SMOKE all passed
+W6-LINES PASS factorial/fac(3) [wabt]: 37/37 lines as expected, 36 steps (Run mode 36), ok 6, 1.67 ms/step with mapping
+W6-LINES PASS factorial/fac: rule chains on 36/36 steps (6.7 rules per chain)
+W6-LINES PASS factorial/fac: covers lines 6 7 8 9 11 12 13 14 15 16 17 19 20 21 24
+W6-LINES PASS factorial/fac_rec(2) [wabt]: 22/22 lines as expected, 21 steps (Run mode 21), ok 2, 1.57 ms/step with mapping
+W6-LINES PASS factorial/fac_rec: rule chains on 21/21 steps (5.6 rules per chain)
+W6-LINES PASS factorial/fac_rec: covers lines 26 28 29 32 33 35 36 37 38
+W6-LINES PASS float/hypot(1.5, 2) [wabt]: 12/12 lines as expected, 11 steps (Run mode 11), ok 2.5 (0x4004000000000000), 1.73 ms/step with mapping
+W6-LINES PASS float/hypot: rule chains on 11/11 steps (4.1 rules per chain)
+W6-LINES PASS float/third(10) [wabt]: 7/7 lines as expected, 6 steps (Run mode 6), ok 3 (0x40400000), 1.50 ms/step with mapping
+W6-LINES PASS float/third: rule chains on 6/6 steps (3.3 rules per chain)
+W6-LINES PASS memory/squares(1) [wabt]: 52/52 lines as expected, 51 steps (Run mode 51), ok 0, 1.78 ms/step with mapping
+W6-LINES PASS memory/squares: rule chains on 51/51 steps (6.9 rules per chain)
+W6-LINES PASS gc/f(3, 4) [fallback]: 18/18 lines as expected, 17 steps (Run mode 17), ok 15, 1.29 ms/step with mapping
+W6-LINES PASS gc/f: rule chains on 17/17 steps (4.2 rules per chain)
+W6-LINES PASS exception/safe(-7) [wabt]: 23/23 lines as expected, 22 steps (Run mode 22), ok 993, 1.95 ms/step with mapping
+W6-LINES PASS exception/safe: rule chains on 22/22 steps (8.5 rules per chain)
+W6-LINES PASS exception/safe(5) [wabt]: 21/21 lines as expected, 20 steps (Run mode 20), ok 10, 1.55 ms/step with mapping
+W6-LINES PASS exception/safe: rule chains on 20/20 steps (8.4 rules per chain)
+W6-LINES PASS exception/unsafe(-7) [wabt]: 17/17 lines as expected, 16 steps (Run mode 16), exception, 1.25 ms/step with mapping
+W6-LINES PASS exception/unsafe: rule chains on 16/16 steps (5.3 rules per chain)
+W6-LINES PASS simd/dot(5, 6, 7, 8) [wabt]: 25/25 lines as expected, 24 steps (Run mode 24), ok 70, 1.54 ms/step with mapping
+W6-LINES PASS simd/dot: rule chains on 24/24 steps (4.5 rules per chain)
+W6-LINES PASS every step of every example has a non-empty chain: 224/224 steps
+W6-LINES PASS print Run mode: ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"] (72 steps)
+W6-LINES PASS print Step mode: ["print_i32(0)","print_i32(1)","print_i32(4)","print_i32(9)","print_f64(1 (0x3ff0000000000000))"], printed at steps 12 26 40 54 70 of 72
+W6-LINES PASS print: rule chains on 72/72 steps
+W6-LINES PASS next line x6 from the start of fac(3): 1:6 2:7 3:8 4:9 5:11 6:12 (want 1:6 2:7 3:8 4:9 5:11 6:12)
+W6-LINES PASS next line from step 29 (line 11): stops at step 30, line 12 (want 30, 12)
+W6-LINES PASS next line from step 30 (line 12; 31 is 12 again): stops at step 32, line 8 (want 32, 8)
+W6-LINES PASS breakpoint at line 21, run to end x3: 14:21 26:21 end@36 (want 14:21 26:21 end@36)
+W6-LINES all passed
+W8-CHAINS PASS nop: 4 steps, result NIL
+W8-CHAINS PASS i32.add: 4 steps, result ((:CONST (:I32) 3))
+W8-CHAINS PASS block/br: 5 steps, result ((:CONST (:I32) 7))
+W8-CHAINS PASS call/return: 7 steps, result ((:CONST (:I32) 5))
+W8-CHAINS PASS trap: 4 steps, result :TRAP
+W8-CHAINS PASS throw/catch: 9 steps, result ((:CONST (:I32) 3))
+W8-CHAINS all 6 programs match the hand-written chains (33 steps)

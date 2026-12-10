@@ -1,0 +1,23 @@
+# make spec SPEC=3.0 STYLE=idiom on the L2 output, stopped by the user after about 40 min (2026-12-09):
+# 255 of 258 scripts finished (T7-EXIT 0); call, call_indirect and return_call_indirect were running.
+# compare.sh results-3.0 (today's output, S5's run) results-3.0-idiom:
+DIFFERS call: 50 T7-CMD lines
+DIFFERS call_indirect: 5 T7-CMD lines
+DIFFERS return_call_indirect: 25 T7-CMD lines
+scripts with identical command results: 255; differing: 3
+# the three stopped scripts, T7 lines against today's run (diff today idiom):
+## call: today 183 lines, idiom 83 lines; lines that differ before the idiom run's end:
+< T7-CMD :ASSERT_RETURN NIL
+< T7-FAILKIND :ASSERT_RETURN :TIME
+< T7-CMD :ASSERT_RETURN T
+< T7-TRY :ASSERT_EXHAUSTION
+## call_indirect: today 183 lines, idiom 172 lines; lines that differ before the idiom run's end:
+< T7-CMD :ASSERT_RETURN NIL
+< T7-FAILKIND :ASSERT_RETURN :TIME
+< T7-CMD :ASSERT_RETURN T
+< T7-TRY :ASSERT_RETURN
+## return_call_indirect: today 145 lines, idiom 96 lines; lines that differ before the idiom run's end:
+< T7-CMD :ASSERT_RETURN NIL
+< T7-FAILKIND :ASSERT_RETURN :TIME
+< T7-CMD :ASSERT_RETURN T
+< T7-TRY :ASSERT_RETURN

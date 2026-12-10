@@ -1,0 +1,37 @@
+# lines with something other than white space, and DEFUNs, per part: today's output (gen/wasm-3.0) / idiom output
+# (gen/wasm-3.0-idiom), 2026-12-09. (grep -c ., the count of the other notes, gives 42,963 for the idiom output: 175
+# lines of it hold only spaces; today's binary part has 218,000 such lines, so that count is not used here.)
+part                                    today  defuns    idiom  defuns  ratio
+0_1-aux_vars.lisp                          14       4      133       8   9.50
+0_2-aux_num.lisp                           58       3       30       3   0.52
+0_3-aux_seq.lisp                          394      19      205      16   0.52
+1_0-syntax_profiles.lisp                   11       1        0       0   0.00
+1_1-syntax_values.lisp                    934      77     1189     120   1.27
+1_2-syntax_types.lisp                    3659     192     1963     148   0.54
+1_3-syntax_instructions.lisp             7125     101     5202      88   0.73
+1_4-syntax_modules.lisp                   828      48      714      31   0.86
+2_0-validation_contexts.lisp              502      30      428      11   0.85
+2_1-validation_types.lisp                3146     185     2216     182   0.70
+2_2-validation_subtyping.lisp             493      22      301      21   0.61
+2_3-validation_instructions.lisp        13641     284     5499     276   0.40
+2_4-validation_modules.lisp              1962      73     1436      67   0.73
+3_0-numerics_relaxed.lisp                  65       4       67       6   1.03
+3_1-numerics_scalar.lisp                 1543      36      589      36   0.38
+3_2-numerics_vector.lisp                 6314     193     3233     158   0.51
+4_0-execution_configurations.lisp        1610      88     1441      46   0.90
+4_1-execution_values.lisp                1012      52      694      52   0.69
+4_2-execution_types.lisp                   61       5       41       5   0.67
+4_3-execution_instructions.lisp         27356     458     4897     261   0.18
+4_4-execution_modules.lisp               3211      72     1451      58   0.45
+5_1-binary_values.lisp                    802      36      579      45   0.72
+5_2-binary_types.lisp                    1316      32      730      26   0.55
+5_3-binary_instructions.lisp            34976      24     6880      21   0.20
+5_4-binary_modules.lisp                  4729     103     2870      76   0.61
+
+auxiliary                                 466      26      368      27   0.79
+syntax                                  12557     419     9068     387   0.72
+validation                              19744     594     9880     557   0.50
+numerics                                 7922     233     3889     200   0.49
+execution                               33250     675     8524     422   0.26
+binary format                           41823     195    11059     168   0.26
+total                                  115762    2142    42788    1761   0.37

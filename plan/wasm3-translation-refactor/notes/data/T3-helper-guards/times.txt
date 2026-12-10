@@ -1,0 +1,28 @@
+# Certification per book of gen/wasm-3.0-idiom, -j 4, from scratch; both runs at the same time on a 10-core machine (S3d started about 1 min earlier): S3c (worktree at 94e9024) | S3d
+0_1-aux_vars	1.025	1.181
+0_2-aux_num	1.035	1.035
+0_3-aux_seq	1.026	1.121
+1_1-syntax_values	6.938	8.19
+1_2-syntax_types	9.703	13.051
+1_3-syntax_instructions	72.936	88.361
+1_4-syntax_modules	12.227	15.027
+2_0-validation_contexts	28.301	34.006
+2_1-validation_types	9.627	10.618
+2_2-validation_subtyping	3.483	3.912
+2_3-validation_instructions	14.659	15.908
+2_4-validation_modules	7.193	6.29
+3_0-numerics_relaxed	3.455	3.963
+3_1-numerics_scalar	5.178	7.009
+3_2-numerics_vector	9.032	10.973
+4_0-execution_configurations	28.394	29.445
+4_1-execution_values	8.553	8.8
+4_2-execution_types	4.318	4.462
+4_3-execution_instructions	574.785	716.103
+4_4-execution_modules	62.33	84.778
+5_1-binary_values	6.979	7.393
+5_2-binary_types	7.55	8.294
+5_3-binary_instructions	132.255	133.185
+5_4-binary_modules	64.218	68.127
+portcullis	0.253	0.24
+wasm3	5.929	5.863
+total real: S3c 18m5.8s | S3d 21m30.4s

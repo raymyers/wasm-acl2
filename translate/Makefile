@@ -33,42 +33,68 @@ ACL2 ?= acl2
 CERT ?= $(ACL2_SYSTEM_BOOKS)/build/cert.pl
 JOBS ?= 4
 SPEC ?= 1.0
+# STYLE=idiom: the idiomatic output (plan/wasm3-translation-refactor T3),
+# written to gen/wasm-<v>-idiom/ in package W<major>S, next to today's.
+STYLE ?=
 SPEC_MAJOR := $(firstword $(subst ., ,$(SPEC)))
+# The idiom output's FTY types (il2acl2/fty.lisp, T3 S2/S3b) are in its
+# parts, package W<major>S; their witnesses are found by running today's
+# recognizers (gen/wasm-<v>/, certified first).
+ifeq ($(STYLE),idiom)
+PKG    := W$(SPEC_MAJOR)S
+GEN    := gen/wasm-$(SPEC)-idiom
+STYLE_FIELD := :style :idiom :witness-pkg "W$(SPEC_MAJOR)T" :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp"
+else
 PKG    := W$(SPEC_MAJOR)T
+GEN    := gen/wasm-$(SPEC)
+STYLE_FIELD :=
+endif
 IL     := il/wasm-$(SPEC).il.sexp
 DECLS  := il/wasm-$(SPEC).decls.lsp
 CONFIG := config/wasm-$(SPEC).lsp
-GEN    := gen/wasm-$(SPEC)
 BOOK   := wasm$(SPEC_MAJOR)
-TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)")))
+TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$(IL)" :decls "$(DECLS)" :config "$(CONFIG)" :outdir "$(GEN)/" :book "$(BOOK)" $(STYLE_FIELD))))
 # Everything the translator writes (one book per source file plus the top
 # book $(BOOK).lisp); check-gen compares the whole set.
 GEN_PATTERNS := *.lisp *.lsp *.acl2
 TEST_BOOKS := $(patsubst %.lisp,%,$(wildcard tests/*.lisp tests/sem/*.lisp))
 
-.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 decode
+.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 check-3.0-idiom decode
 
 il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
 	install -m 644 "$$(cat .il-out)/wasm-$(SPEC).il.sexp" $(IL)
 	install -m 644 "$$(cat .il-out)/wasm-$(SPEC).decls.lsp" $(DECLS)
+	for k in fragments vars; do f="$$(cat .il-out)/wasm-$(SPEC).$$k.lsp"; \
+	  if [ -f "$$f" ]; then install -m 644 "$$f" il/wasm-$(SPEC).$$k.lsp; fi; done
 	rm -f .il-out
 
 check-il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
 	cmp "$$(cat .il-out)/wasm-$(SPEC).il.sexp" $(IL)
 	cmp "$$(cat .il-out)/wasm-$(SPEC).decls.lsp" $(DECLS)
+	for k in fragments vars; do f="$$(cat .il-out)/wasm-$(SPEC).$$k.lsp"; \
+	  if [ -f "$$f" ]; then cmp "$$f" il/wasm-$(SPEC).$$k.lsp || exit 1; fi; done
 	rm -f .il-out
 	@echo "IL is up to date and reproducible"
 
 translator:
-	$(CERT) --acl2 $(ACL2) -j $(JOBS) il2acl2/emit
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) il2acl2/emit $(if $(filter idiom,$(STYLE)),il2acl2/fty)
 
 # The translator writes into ./gen/wasm-<v>/ relative to translate/.
+# STYLE=idiom runs il2acl2/run-idiom.lsp, which needs today's output
+# certified (its recognizers find the FTY types' witnesses).
 gen: translator
 	mkdir -p $(GEN)
+ifeq ($(STYLE),idiom)
+	@test -f gen/wasm-$(SPEC)/$(BOOK).lisp || { echo "make gen STYLE=idiom: needs today's output for witnesses; run make gen SPEC=$(SPEC) first"; exit 1; }
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-$(SPEC)/$(BOOK)
+	{ echo '$(TARGET)'; echo '(include-book "gen/wasm-$(SPEC)/$(BOOK)")'; cat il2acl2/run-idiom.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
+else
 	{ echo '$(TARGET)'; cat il2acl2/run.lsp; } | $(ACL2) > gen.log 2>&1 || (tail -40 gen.log; exit 1)
+endif
 	@! grep -q "raw-lisp-error" gen.log || { grep -B2 -A4 "raw-lisp-error" gen.log | head -20; echo "gen: a raw Lisp error (e.g. an unreadable config); see gen.log"; exit 1; }
+	@grep -A1 "il2acl2 FTY: " gen.log | head -2 || true
 	@echo "$(GEN)/ regenerated (log: gen.log)"
 
 # Regenerate twice from scratch copies and compare both with gen/wasm-<v>/.
@@ -138,10 +164,28 @@ SPEC_TIMEOUT ?= 3600
 # limit per script SPEC_TIMEOUT_3 (3,600 s; an action has its own budget of
 # steps and CPU seconds in t7-lib-3.0, so a slow command fails alone).
 SPEC_TIMEOUT_3 ?= 3600
+# SPEC=3.0 STYLE=idiom (plan/wasm3-translation-refactor T3 S5): the same
+# driver on the idiom output. t7-lib-3.0-idiom.{lisp,acl2} are
+# t7-lib-3.0's with the idiom output's package (W3S) and directory, made by
+# sed (not checked in); results in tests/spec/results-3.0-idiom/. The
+# driver's REF-KIND is renamed GOT-REF-KIND: FTY's type ref defines a macro
+# REF-KIND in W3S (the demo's extractor names the helper, so t7-lib-3.0
+# keeps it).
 spec:
 ifeq ($(SPEC),3.0)
+ifeq ($(STYLE),idiom)
+	sed -e 's/^(in-package "W3T")$$/(in-package "W3S")/' -e 's|"\.\./\.\./gen/wasm-3\.0/|"../../gen/wasm-3.0-idiom/|' \
+	  -e 's/\([( ]\)ref-kind /\1got-ref-kind /g' tests/spec/t7-lib-3.0.lisp > tests/spec/t7-lib-3.0-idiom.lisp
+	sed -e 's|"\.\./\.\./gen/wasm-3\.0/|"../../gen/wasm-3.0-idiom/|' tests/spec/t7-lib-3.0.acl2 > tests/spec/t7-lib-3.0-idiom.acl2
+	@grep -q '^(in-package "W3S")$$' tests/spec/t7-lib-3.0-idiom.lisp && grep -q 'wasm-3.0-idiom/wasm3' tests/spec/t7-lib-3.0-idiom.lisp \
+	  && grep -q 'wasm-3.0-idiom/portcullis' tests/spec/t7-lib-3.0-idiom.acl2 \
+	  && ! grep -qi '[( ]ref-kind' tests/spec/t7-lib-3.0-idiom.lisp || { echo "spec STYLE=idiom: the driver's package or include did not match"; exit 1; }
+	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib-3.0-idiom
+	cd tests/spec && sh run-all-3.0.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT_3) idiom
+else
 	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib-3.0
 	cd tests/spec && sh run-all-3.0.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT_3)
+endif
 else
 	$(CERT) --acl2 $(ACL2) tests/spec/t7-lib
 	cd tests/spec && sh run-all.sh $(ACL2) $(SPEC_JOBS) $(SPEC_TIMEOUT)
@@ -216,6 +260,20 @@ check-3.0:
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0/wasm3 tests/sem-3.0/t3-numerics-3.0 tests/sem-3.0/t3-simd-3.0 tests/sem-3.0/t3-builtins-3.0 tests/sem-3.0/t5-subtyping-3.0 tests/sem-3.0/t6-instr-typing-3.0 tests/sem-3.0/t0-modes-3.0
 	@grep -h "T3 numerics (3.0)\|T3 SIMD (3.0)\|T3 builtins (3.0)\|T5 subtyping (3.0)\|T6 instruction typing (3.0)" tests/sem-3.0/*.cert.out
 	@echo "gen/wasm-3.0 certified; stubs: $$(sed -n "/^; Stubs/,/^;$$/p" gen/wasm-3.0/wasm3.lisp | grep -c "^;   ")"
+	$(MAKE) check-3.0-idiom
+
+# The idiom output of 3.0 (plan/wasm3-translation-refactor T4: it lives
+# beside today's output, which stays the engine's specification and the
+# source of the FTY witnesses). Regenerate it, certify it, and compare it
+# with today's: the 3.0 tests give the same lines, the defun-modes are those
+# of tests/sem-3.0/modes-3.0-idiom.lsp. Needs today's output and its tests
+# certified (check-3.0 does that first). The official suite is not part of
+# the gate (an hour): make spec SPEC=3.0 STYLE=idiom.
+check-3.0-idiom:
+	$(MAKE) gen SPEC=3.0 STYLE=idiom
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0-idiom/wasm3
+	cd tests/sem-3.0 && ACL2=$(ACL2) sh check-idiom.sh
+	@echo "gen/wasm-3.0-idiom certified: $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c .) lines, $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c '(DEFUN ') functions"
 
 clean:
 	rm -rf .check-gen-1 .check-gen-2 gen.log

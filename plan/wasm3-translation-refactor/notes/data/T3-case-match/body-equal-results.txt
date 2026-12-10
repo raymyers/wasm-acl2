@@ -1,0 +1,22 @@
+body-equal.lsp on the idiom output of the S3 commit (3 min 52 s):
+CHECK-SUMMARY logic-changed 810 program-changed 19 unchanged 1312
+logic-mode bodies tried: 810
+proved equal: 809
+not proved: W3S::DEFTYPE_OK/R0 (60 s limit: out of time in subsumption, quick-and-dirty-subsumption-replacement-step; retried by hand without a limit: interrupted after 627 s, 550 prover steps)
+program-mode changed functions (not provable):
+(W3S::MODULE_OK/W/R0 W3S::GLOBALS_OK/R-CONS W3S::ELEM_OK/R0
+                     W3S::ELEMMODE_OK/R-ACTIVE
+                     W3S::DATA_OK/R0
+                     W3S::DATAMODE_OK/R-ACTIVE
+                     W3S::FUNC_OK/R0
+                     W3S::TABLE_OK/R0 W3S::GLOBAL_OK/R0
+                     W3S::EXPR_OK_CONST/R0 W3S::EXPR_OK/R0
+                     W3S::INSTR_OK/OUT2/R-TRY_TABLE
+                     W3S::INSTR_OK/OUT2/R-IF
+                     W3S::INSTR_OK/OUT2/R-LOOP
+                     W3S::INSTR_OK/OUT2/R-BLOCK
+                     W3S::INSTR_OK/R-TRY_TABLE
+                     W3S::INSTR_OK/R-IF W3S::INSTR_OK/R-LOOP
+                     W3S::INSTR_OK/R-BLOCK)
+
+defun-mode or guard status differing from today's twin: ((W3S::VEXTBINOP__-P :COMMON-LISP-COMPLIANT :IDEAL))

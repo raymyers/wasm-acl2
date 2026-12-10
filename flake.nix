@@ -101,6 +101,10 @@
               done
               ${spectec}/bin/spectec --ast --all-passes $files > $out/wasm-${v}.il.sexp
               sh ${./translate/il2acl2/spec-decls.sh} $files > $out/wasm-${v}.decls.lsp
+              # For the idiomatic output (plan/wasm3-translation-refactor T3):
+              # the case heads of each syntax fragment, and the meta-variables.
+              sh ${./translate/il2acl2/spec-fragments.sh} $files > $out/wasm-${v}.fragments.lsp
+              sh ${./translate/il2acl2/spec-vars.sh} $files > $out/wasm-${v}.vars.lsp
             '';
           # The reference interpreter of the pinned spec (`wasm`), for the
           # spec-test-3 scripts that wast2json cannot read (wasm3 M0b): it
@@ -358,32 +362,41 @@
           "--enable-tail-call"
         ]) ./translate/tests/spec/spectest-3.0.wat true;
 
-        # ACL2 plus just the community books this project depends on.
+        # ACL2 (master, pinned) plus just the community books this project
+        # depends on.
         #
         # Two changes on top of nixpkgs' acl2:
         #
-        #  * ACL2 8.7 instead of 8.6 — `books/kestrel/wasm` (the portcullis this
-        #    tree's package comes from) was only added after the 8.6 release.
-        #    Both of the nixpkgs patches still apply; the extra fetchpatch for
-        #    the input-files regression is already upstream in 8.7, so it goes.
+        #  * ACL2 master at a pinned commit instead of the 8.6 release. 8.7 was
+        #    needed for `books/kestrel/wasm` (the portcullis this tree's package
+        #    comes from); master since plan/wasm3-translation-refactor T0, which
+        #    certified the whole repository under it with the same results as
+        #    8.7 (notes/T0-master.md). Both of the nixpkgs patches after the
+        #    first still apply; the first (an 8.6-only fetchpatch) is upstream.
         #
         #  * Certify only our dependency closure. nixpkgs either certifies
         #    *every* community book (many hours, >100GB RAM at high -j) or ships
-        #    none at all; we need the books listed in `systemBooks` above, and
-        #    the books Makefile pulls in whatever those transitively need.
+        #    none at all; we need the books listed in `systemBooks` above, those
+        #    of translate/, engine/ and translate/idiom (listed below, as the
+        #    scrape covers only the 1.0 tree), and FTY. The books Makefile pulls
+        #    in whatever those transitively need.
         #
         # Everything is certified in place under $out because ACL2 proof
         # artifacts are not relocatable.
         acl2 = pkgs.acl2.overrideAttrs (old: {
           pname = "acl2-with-wasm-books";
-          version = "8.7";
+          version = "8.7-unstable-2026-12-08";
 
           src = pkgs.fetchFromGitHub {
             owner = "acl2";
             repo = "acl2";
-            tag = "8.7";
-            hash = "sha256-mkbi7xkUJSZyk7h/dUwSjlNSBS7dJGAwHD4qNHxwOYM=";
+            rev = "fa78e6b1fecc779390e2196683aca9e338fe39fa";
+            hash = "sha256-BHLnopEICqAb9/7/EKvnQee88cWxxj10IbIkN/Qy7ek=";
           };
+
+          # A development snapshot puts its git commit in the startup banner;
+          # the source tarball has no .git, so name the commit here.
+          ACL2_SNAPSHOT_INFO = "acl2/acl2 fa78e6b1fecc779390e2196683aca9e338fe39fa";
 
           # Drop nixpkgs' first patch (the 8.6-only input-files fetchpatch),
           # keep the path-rewriting and aarch64-linux float-trap ones.
@@ -404,7 +417,27 @@
             build/cert.pl \
               --acl2 $out/share/acl2/saved_acl2 \
               -j ''${NIX_BUILD_CORES:-4} \
-              ${lib.concatStringsSep " \\\n              " systemBooks}
+              ${lib.concatStringsSep " \\\n              " (
+                lib.unique (
+                  systemBooks
+                  ++ [
+                    "arithmetic/top"
+                    "arithmetic-5/top"
+                    "kestrel/bv/logand"
+                    "kestrel/bv/logior"
+                    "kestrel/bv/logxor"
+                    "std/lists/append"
+                    "std/lists/len"
+                    "std/lists/nthcdr"
+                    "std/lists/rev"
+                    "std/lists/revappend"
+                    "std/lists/take"
+                    "std/util/bstar"
+                    "std/util/define"
+                    "centaur/fty/top"
+                  ]
+                )
+              )}
 
             # NB: unlike nixpkgs, we do *not* delete the `@useless-runes.lsp`
             # files afterwards. They are recorded as make prerequisites of the
@@ -415,7 +448,7 @@
           '';
 
           meta = old.meta // {
-            description = "ACL2 with the community books needed by wasm-acl2 certified";
+            description = "ACL2 (master) with FTY and the community books needed by wasm-acl2 certified";
           };
         });
 

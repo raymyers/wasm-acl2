@@ -1,0 +1,28 @@
+# Certification of the idiom output from scratch, cert.pl -j 4 (2026-12-08): wall 13 min 16 s. Per book, seconds.
+0_1-aux_vars 0.64
+0_2-aux_num 0.59
+0_3-aux_seq 0.69
+1_1-syntax_values 6.61
+1_2-syntax_types 8.28
+1_3-syntax_instructions 48.87
+1_4-syntax_modules 11.44
+2_0-validation_contexts 28.34
+2_1-validation_types 8.55
+2_2-validation_subtyping 3.90
+2_3-validation_instructions 17.04
+2_4-validation_modules 6.78
+3_0-numerics_relaxed 3.88
+3_1-numerics_scalar 4.37
+3_2-numerics_vector 9.70
+4_0-execution_configurations 27.04
+4_1-execution_values 7.41
+4_2-execution_types 4.64
+4_3-execution_instructions 305.13
+4_4-execution_modules 53.87
+5_1-binary_values 7.95
+5_2-binary_types 9.01
+5_3-binary_instructions 137.43
+5_4-binary_modules 65.41
+portcullis 0.01
+wasm3 5.57
+# 2_0-validation_contexts: 28.3 s (8.6 s at S3b); the CONTEXT bridge (13 fields) takes 19.3 s.

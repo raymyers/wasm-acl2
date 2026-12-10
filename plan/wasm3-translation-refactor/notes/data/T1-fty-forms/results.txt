@@ -1,0 +1,37 @@
+# T1 type forms: certification (cert.pl, one book at a time, ACL2 master fa78e6b, 2026-12-08)
+## typeuse/leaves
+    2.87 s (prove   0.01)  (CERTIFY-BOOK "leaves" ...)
+defthms: 0, summed prove time 0.0 s
+## typeuse/typeuse-100
+    5.83 s (prove   0.76)  (CERTIFY-BOOK "typeuse-100" ...)
+defthms: 339, summed prove time 0.4 s
+## typeuse/forms-probe
+    2.83 s (prove   0.03)  (CERTIFY-BOOK "forms-probe" ...)
+defthms: 14, summed prove time 0.0 s
+## records/leaves
+    4.84 s (prove   0.98)  (CERTIFY-BOOK "leaves" ...)
+defthms: 171, summed prove time 0.7 s
+## records/moduleinst-100
+    3.78 s (prove   0.48)  (CERTIFY-BOOK "moduleinst-100" ...)
+defthms: 80, summed prove time 0.2 s
+## ref/leaves
+    2.84 s (prove   0.01)  (CERTIFY-BOOK "leaves" ...)
+defthms: 0, summed prove time 0.0 s
+## ref/ref-100
+    0.61 s (prove   0.23)  ( MAKE-EVENT (FTY::DEFTYPES-FN ...))
+    3.56 s (prove   0.23)  (CERTIFY-BOOK "ref-100" ...)
+defthms: 80, summed prove time 0.2 s
+
+# Same data: each FTY recognizer against the generated W3T one, on values from the IL
+# (samples-gen.lsp writes samples2.lsp; compare-<dir>.lsp, run in translate/idiom/fty/<dir>):
+CMP typeuse (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP heaptype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP valtype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP storagetype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP fieldtype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP comptype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP subtype (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP rectype (:ACCEPTED 6 :DISAGREE NIL :OF) 22
+CMP moduleinst (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP frame (:ACCEPTED 12 :DISAGREE NIL :OF) 28
+CMP ref (:ACCEPTED 12 :DISAGREE NIL :OF) 28

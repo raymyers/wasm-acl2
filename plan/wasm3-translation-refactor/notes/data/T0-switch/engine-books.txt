@@ -1,0 +1,74 @@
+Making engine/portcullis.cert 08:43:42.097
+Built engine/portcullis.cert (0.251s) 08:43:42.359
+Making engine/rules/if-true.cert 08:43:42.385
+Making engine/lib/records.cert 08:43:42.386
+Making engine/rules/first-lemmas.cert 08:43:42.386
+Making engine/theorem/simulation.cert 08:43:42.385
+Making engine/machine/machine.cert 08:43:42.385
+Built engine/lib/records.cert (0.355s) 08:43:42.752
+Built engine/rules/if-true.cert (2.884s) 08:43:45.280
+Built engine/theorem/simulation.cert (2.894s) 08:43:45.291
+Built engine/machine/machine.cert (3.380s) 08:43:45.779
+Making engine/fast/frame.cert 08:43:45.805
+Making engine/machine/ok.cert 08:43:45.805
+Making engine/lib/lists.cert 08:43:45.806
+Built engine/rules/first-lemmas.cert (3.484s) 08:43:45.881
+Making engine/rules/terminal.cert 08:43:45.908
+Built engine/lib/lists.cert (2.863s) 08:43:48.680
+Built engine/machine/ok.cert (20.081s) 08:44:05.898
+Making engine/machine/opcodes.cert 08:44:05.924
+Making engine/machine/clock0.cert 08:44:05.924
+Built engine/machine/opcodes.cert (4.107s) 08:44:10.043
+Built engine/machine/clock0.cert (4.640s) 08:44:10.576
+Built engine/rules/terminal.cert (133.962s) 08:45:59.886
+Making engine/machine/terminal-ok.cert 08:45:59.915
+Making engine/rules/step-basics.cert 08:45:59.915
+Built engine/machine/terminal-ok.cert (2.535s) 08:46:02.462
+Built engine/rules/step-basics.cert (3.133s) 08:46:03.061
+Making engine/rules/shape.cert 08:46:03.087
+Built engine/rules/shape.cert (5.159s) 08:46:08.259
+Making engine/rules/arity.cert 08:46:08.285
+Making engine/rules/dispatch.cert 08:46:08.285
+Built engine/rules/arity.cert (4.841s) 08:46:13.137
+Built engine/rules/dispatch.cert (8.328s) 08:46:16.626
+Making engine/rules/flat.cert 08:46:16.651
+Built engine/rules/flat.cert (7.450s) 08:46:24.117
+Making engine/machine/op-flat.cert 08:46:24.143
+Making engine/rules/context.cert 08:46:24.144
+Built engine/machine/op-flat.cert (3.280s) 08:46:27.433
+Built engine/rules/context.cert (4.205s) 08:46:28.361
+Making engine/machine/op-context.cert 08:46:28.387
+Making engine/rules/exits.cert 08:46:28.387
+Built engine/machine/op-context.cert (3.076s) 08:46:31.474
+Built engine/rules/exits.cert (3.813s) 08:46:32.213
+Making engine/machine/exit-steps.cert 08:46:32.238
+Built engine/machine/exit-steps.cert (3.208s) 08:46:35.459
+Making engine/machine/spec-result.cert 08:46:35.484
+Built engine/machine/spec-result.cert (2.965s) 08:46:38.459
+Built engine/fast/frame.cert (281.720s) 08:48:27.537
+Making engine/fast/memory.cert 08:48:27.563
+Built engine/fast/memory.cert (388.213s) 08:54:55.789
+Making engine/fast/fast.cert 08:54:55.812
+Built engine/fast/fast.cert (3.349s) 08:54:59.173
+Making engine/fast/refine-hot.cert 08:54:59.198
+Making engine/fast/refine.cert 08:54:59.198
+Built engine/fast/refine-hot.cert (3.532s) 08:55:02.740
+Built engine/fast/refine.cert (140.465s) 08:57:19.675
+Making engine/fast/refine-mem.cert 08:57:19.701
+Built engine/fast/refine-mem.cert (39.756s) 08:57:59.467
+Making engine/fast/refine-step.cert 08:57:59.492
+Built engine/fast/refine-step.cert (396.156s) 09:04:35.661
+Making engine/fast/refine-op.cert 09:04:35.700
+Built engine/fast/refine-op.cert (7.549s) 09:04:43.261
+Making engine/fast/ctrl-kinds.cert 09:04:43.287
+Making engine/fast/call-ref.cert 09:04:43.286
+Built engine/fast/ctrl-kinds.cert (3.277s) 09:04:46.573
+Built engine/fast/call-ref.cert (3.469s) 09:04:46.767
+Making engine/fast/inv.cert 09:04:46.792
+Built engine/fast/inv.cert (10.231s) 09:04:57.036
+Making engine/fast/spec-result.cert 09:04:57.061
+Built engine/fast/spec-result.cert (2.853s) 09:04:59.924
+Making engine/fast/stretch.cert 09:04:59.948
+Built engine/fast/stretch.cert (8.693s) 09:05:08.653
+Making engine/run.cert 09:05:08.678
+Built engine/run.cert (2.915s) 09:05:11.605

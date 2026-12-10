@@ -172,6 +172,15 @@
 (defun acl2::subsetp-equal (x y)
   (while (and (consp x) (acl2::member-equal (car x) y)) (setq x (cdr x)))
   (atom x))
+;; (coerce x 'list) of a string, (coerce x 'string) of a character list
+;; (axioms.lisp). Since ACL2 8.8 (note-8-8) ACL2::COERCE is its own symbol,
+;; no longer CL's, so the extracted driver (STR-BYTES) calls this one; the
+;; guard violations ACL2 signals are errors here.
+(defun acl2::coerce (x y)
+  (cond ((and (eq y 'list) (stringp x)) (coerce x 'list))
+        ((and (eq y 'string) (listp x) (null (cdr (last x))) (every #'characterp x))
+         (coerce x 'string))
+        (t (error "ACL2 guard violation: (coerce ~s ~s)" x y))))
 (defun acl2::iff (p q) (if p (if q t nil) (if q nil t)))
 (defun acl2::hons-copy (x) x)                         ; sharing only, same value
 (defun acl2::make-ord (fe fco rst) (cons (cons fe fco) rst))

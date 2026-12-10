@@ -1,0 +1,10 @@
+# tests/sem-3.0 books run against the idiom output (W3T -> W3S, run-*.lsp; the test files as tests/sem-3.0 with the package and the include changed):
+T3 builtins (3.0): 26 of 26 cases hold.
+
+Summary
+T5 subtyping (3.0): 46 of 46 cases right (encodings T).
+Wrong: NIL
+
+T6 instruction typing (3.0): 24 of 24 cases agree with V8 (encodings
+T).
+Wrong (name V8 generated): NIL
