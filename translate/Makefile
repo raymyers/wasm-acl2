@@ -43,7 +43,12 @@ SPEC_MAJOR := $(firstword $(subst ., ,$(SPEC)))
 ifeq ($(STYLE),idiom)
 PKG    := W$(SPEC_MAJOR)S
 GEN    := gen/wasm-$(SPEC)-idiom
-STYLE_FIELD := :style :idiom :witness-pkg "W$(SPEC_MAJOR)T" :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp"
+# ADMIT: the record of how each event is admitted (config/wasm-<v>-admit.lsp,
+# written by `make admit`). With it the translator emits each event directly
+# in the form that certifies; ADMIT= (empty) emits every event with its
+# attempts (%TRY-GUARDED-T ...), which is slow and is how the record is made.
+ADMIT ?= $(wildcard config/wasm-$(SPEC)-admit.lsp)
+STYLE_FIELD := :style :idiom :witness-pkg "W$(SPEC_MAJOR)T" :fragments "il/wasm-$(SPEC).fragments.lsp" :vars "il/wasm-$(SPEC).vars.lsp" :idiom-config "config/wasm-$(SPEC)-idiom.lsp" $(if $(ADMIT),:admit "$(ADMIT)")
 else
 PKG    := W$(SPEC_MAJOR)T
 GEN    := gen/wasm-$(SPEC)
@@ -59,7 +64,7 @@ TARGET := (assign il2acl2-target (quote (:version "$(SPEC)" :pkg "$(PKG)" :il "$
 GEN_PATTERNS := *.lisp *.lsp *.acl2
 TEST_BOOKS := $(patsubst %.lisp,%,$(wildcard tests/*.lisp tests/sem/*.lisp))
 
-.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 check-3.0-idiom decode
+.PHONY: il check-il gen check-gen test check clean translator vectors compare corpus invoke-vectors spec-data spec probe modes check-2.0 check-3.0 check-3.0-idiom decode admit
 
 il:
 	$(NIX) build ..#wasm$(SPEC_MAJOR)-il --no-link --print-out-paths > .il-out
@@ -274,6 +279,14 @@ check-3.0-idiom:
 	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0-idiom/wasm3
 	cd tests/sem-3.0 && ACL2=$(ACL2) sh check-idiom.sh
 	@echo "gen/wasm-3.0-idiom certified: $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c .) lines, $$(cat gen/wasm-3.0-idiom/[0-9]_*.lisp | grep -c '(DEFUN ') functions"
+
+# Rewrite config/wasm-3.0-admit.lsp: generate the idiom output with the
+# attempts (ADMIT=), certify it, and write which alternative each event took.
+admit:
+	$(MAKE) gen SPEC=3.0 STYLE=idiom ADMIT=
+	$(CERT) --acl2 $(ACL2) -j $(JOBS) gen/wasm-3.0-idiom/wasm3
+	$(ACL2) < il2acl2/admit-write.lsp > admit-write.log 2>&1 || { tail -30 admit-write.log; exit 1; }
+	@grep -a "^ADMIT " admit-write.log
 
 clean:
 	rm -rf .check-gen-1 .check-gen-2 gen.log

@@ -192,19 +192,6 @@
 (defun %timed (secs ev) (list 'with-prover-time-limit secs ev))
 (defun %timed-alts (secs evs) (if (atom evs) nil (cons (%timed secs (car evs)) (%timed-alts secs (cdr evs)))))
 
-(defmacro %try-logic-t (secs ev)
-  `(make-event '(:or ,@(%timed-alts secs
-                         (list* (list 'with-prover-step-limit 200000 (%logic-version ev))
-                                (list 'with-prover-step-limit 2000000 (%gz-version ev))
-                                (and (consp ev) (eq (car ev) 'defun) (consp (cdr ev)) (consp (cddr ev))
-                                     (true-listp (caddr ev))
-                                     (%measure-alts ev (caddr ev)))))
-                     ,(%program-version ev))))
-
-(defmacro %try-guards-t (secs name)
-  `(make-event '(:or (with-prover-time-limit ,secs (with-prover-step-limit 100000 (verify-guards ,name)))
-                     (value-triple :guards-not-verified))))
-
 ; ---------------------------------------------------------------------
 ; Guards from the relations' and defs' signatures (the idiomatic output,
 ; plan/wasm3-translation-refactor T3 S3c). EV declares a :guard, such as
@@ -243,6 +230,39 @@
       (cadr (cadr ev))
     (and (consp ev) (consp (cdr ev)) (cadr ev))))
 
+; The timed attempts of an event without a guard, and the guard attempt.
+; Each alternative also records that it is the one that succeeded, in the
+; table WASM-ADMIT (name of the event's first function -> tag): :GUARD-T,
+; :GUARD, :LOGIC, :GZ, (:MEASURE i) for the i-th formal, :PROGRAM; and
+; %TRY-GUARDS-T records a success in WASM-ADMIT-GUARDS. `make admit` writes
+; the tables to config/wasm-<v>-admit.lsp, from which the translator then
+; emits each event directly as its successful alternative, without the
+; attempts (il2acl2/emit.lisp, admit-direct).
+(defun %rec (name tag ev)
+  (declare (xargs :guard t))
+  (list 'progn ev (list 'table 'acl2::wasm-admit (list 'quote name) (list 'quote tag))))
+(defun %rec-measures (name i evs)
+  (declare (xargs :guard (natp i)))
+  (if (atom evs) nil
+    (cons (%rec name (list :measure i) (car evs)) (%rec-measures name (+ 1 i) (cdr evs)))))
+(defun %logic-alts (ev)
+  ;; the attempts without guard verification, each with its record
+  (declare (xargs :guard t))
+  (list* (%rec (%ev-name ev) :logic (list 'with-prover-step-limit 200000 (%logic-version ev)))
+         (%rec (%ev-name ev) :gz (list 'with-prover-step-limit 2000000 (%gz-version ev)))
+         (and (consp ev) (eq (car ev) 'defun) (consp (cdr ev)) (consp (cddr ev))
+              (true-listp (caddr ev))
+              (%rec-measures (%ev-name ev) 0 (%measure-alts ev (caddr ev))))))
+
+(defmacro %try-logic-t (secs ev)
+  `(make-event '(:or ,@(%timed-alts secs (%logic-alts ev))
+                     ,(%rec (%ev-name ev) :program (%program-version ev)))))
+
+(defmacro %try-guards-t (secs name)
+  `(make-event '(:or (with-prover-time-limit ,secs (with-prover-step-limit 100000
+                       (progn (verify-guards ,name) (table acl2::wasm-admit-guards ',name t))))
+                     (value-triple :guards-not-verified))))
+
 ; With T-FIRST, (%try-guarded-t secs ev :t-first) first admits EV without
 ; the guard and verifies guard T, which asks nothing of the callers, and only
 ; then tries EV with its guard (T3 S3d: first for helpers, whose guard is a
@@ -251,17 +271,14 @@
 (defmacro %try-guarded-t (secs ev &optional t-first)
   `(make-event '(:or ,@(and t-first
                             (list (%timed secs (list 'with-prover-step-limit 200000
-                                                     (list 'progn (%logic-version (%unguarded ev))
-                                                           (list 'with-prover-step-limit 100000
-                                                                 (list 'verify-guards (%ev-name ev))))))))
+                                                     (%rec (%ev-name ev) :guard-t
+                                                           (list 'progn (%logic-version (%unguarded ev))
+                                                                 (list 'with-prover-step-limit 100000
+                                                                       (list 'verify-guards (%ev-name ev)))))))))
                      ,(%timed secs (list 'with-prover-step-limit 200000
-                                         (list 'progn (%logic-version ev)
-                                               (list 'with-prover-step-limit 100000
-                                                     (list 'verify-guards (%ev-name ev))))))
-                     ,@(%timed-alts secs
-                         (list* (list 'with-prover-step-limit 200000 (%logic-version (%unguarded ev)))
-                                (list 'with-prover-step-limit 2000000 (%gz-version (%unguarded ev)))
-                                (and (consp ev) (eq (car ev) 'defun) (consp (cdr ev)) (consp (cddr ev))
-                                     (true-listp (caddr ev))
-                                     (%measure-alts (%unguarded ev) (caddr ev)))))
-                     ,(%program-version (%unguarded ev)))))
+                                         (%rec (%ev-name ev) :guard
+                                               (list 'progn (%logic-version ev)
+                                                     (list 'with-prover-step-limit 100000
+                                                           (list 'verify-guards (%ev-name ev)))))))
+                     ,@(%timed-alts secs (%logic-alts (%unguarded ev)))
+                     ,(%rec (%ev-name ev) :program (%program-version (%unguarded ev))))))

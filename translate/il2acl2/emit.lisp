@@ -62,9 +62,79 @@
          (or (event-has-guard (cadr ev)) (and (consp (cddr ev)) (event-has-guard (cons 'mutual-recursion (cddr ev))))))
         (t nil)))
 
+; --- Events admitted directly (config/wasm-<v>-admit.lsp) -----------------
+; The attempts of %TRY-LOGIC-T / %TRY-GUARDED-T / %TRY-GUARDS-T (rt) record
+; which alternative succeeded; `make admit` writes the record, entries
+; ("NAME" tag guards). With an entry the event goes out as that alternative,
+; plain, with no attempt: the same forms rt's macros try (%LOGIC-VERSION,
+; %GZ-VERSION, %MEASURE-ALTS, %PROGRAM-VERSION, %UNGUARDED), without the
+; limits. An event without an entry keeps the attempts. A record that is
+; out of date fails certification at that event.
+(defun xargs-guard-only-p (d)
+  (and (consp d) (eq (car d) 'declare) (true-listp d) (consp (cdr d)) (null (cddr d))
+       (consp (cadr d)) (eq (car (cadr d)) 'xargs)
+       (equal (cdr (cadr d)) (list :guard (car (cddr (cadr d)))))))
+
+(defun drop-guard-decls (l)
+  (cond ((atom l) l)
+        ((xargs-guard-only-p (car l)) (drop-guard-decls (cdr l)))
+        (t (cons (car l) (drop-guard-decls (cdr l))))))
+
+(defun mentions-sym (s x)
+  (cond ((atom x) (eq x s))
+        (t (or (mentions-sym s (car x)) (mentions-sym s (cdr x))))))
+
+; DEFUN d with the declaration DECL (or none) after its formals
+(defun defun-with (d decl unguard)
+  (let ((rest (if unguard (drop-guard-decls (cdddr d)) (cdddr d))))
+    (list* 'defun (cadr d) (caddr d) (if decl (cons decl rest) rest))))
+
+(defun gz-decl (pkg)
+  (list 'declare
+        (list 'xargs :ruler-extenders :all
+              :hints (list (list "Goal" :in-theory
+                                 (list 'union-theories (list 'theory (list 'quote 'acl2::ground-zero))
+                                       (list 'quote (list (intern$ "%OM-O<" pkg) (intern$ "%OM-O-P" pkg)
+                                                          (intern$ "%OM3-O<" pkg) (intern$ "%OM3-O-P" pkg)
+                                                          (list :type-prescription (intern$ "%SIZE" pkg))))))))))
+
+; the declaration of alternative TAG for defun D; REC: D is recursive (alone
+; or in a clique). A function that does not call itself needs no
+; :ruler-extenders, which only tells how its recursive calls are ruled.
+(defun admit-decl (tag d rec pkg)
+  (cond ((eq tag :program) '(declare (xargs :mode :program)))
+        ((eq tag :gz) (gz-decl pkg))
+        ((and (consp tag) (eq (car tag) :measure))
+         (list 'declare (list 'xargs :ruler-extenders :all
+                              :measure (list 'acl2-count (nth (cadr tag) (caddr d))))))
+        (rec '(declare (xargs :ruler-extenders :all)))
+        (t nil)))
+
+(defun admit-defuns (tag ds unguard pkg)
+  (if (endp ds) nil
+    (cons (defun-with (car ds) (admit-decl tag (car ds) t pkg) unguard)
+          (admit-defuns tag (cdr ds) unguard pkg))))
+
+; (events) for EV as alternative TAG, GUARDS: its guards verify afterwards
+(defun admit-direct (ev tag guards pkg)
+  (let* ((name (event-first-name ev))
+         (unguard (not (eq tag :guard)))
+         (def (if (eq (car ev) 'mutual-recursion)
+                  (cons 'mutual-recursion (admit-defuns tag (cdr ev) unguard pkg))
+                (defun-with ev (admit-decl tag ev (mentions-sym name (cdddr ev)) pkg) unguard))))
+    (if (or (member-eq tag '(:guard-t :guard))
+            (and guards (not (eq tag :program))))
+        (list def (list 'verify-guards name))
+      (list def))))
+
+(defun admit-entry (ev admit)
+  (let ((name (event-first-name ev)))
+    (and name (symbolp name) (true-listp ev) (member-eq (car ev) '(defun mutual-recursion))
+         (assoc-equal (symbol-name name) admit))))
+
 ; each event: (%TRY-LOGIC ev) then (%TRY-GUARDS name); with PROGRAM (config
 ; :program, wasm3 M0) the event as it is, under the book's (program) default
-(defun wrap-try-logic (evs pkg program)
+(defun wrap-try-logic (evs pkg program admit)
   ;; PROGRAM: nil (the default attempts), t (config :program: the events as
   ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9).
   (cond ((endp evs) nil)
@@ -72,34 +142,39 @@
         ;; are, with guards verified (FTY needs that of its functions)
         ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit)
               (consp (cdr evs)) (consp (cadr evs)) (eq (car (cadr evs)) :%fty-unit))
-         (wrap-try-logic (cons (append (car evs) (cdr (cadr evs))) (cddr evs)) pkg program))
+         (wrap-try-logic (cons (append (car evs) (cdr (cadr evs))) (cddr evs)) pkg program admit))
         ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit))
          (append (list '(set-verify-guards-eagerness 1))
                  (cdr (car evs))
                  (list (if (eq program t) '(program) '(set-verify-guards-eagerness 0)))
-                 (wrap-try-logic (cdr evs) pkg program)))
+                 (wrap-try-logic (cdr evs) pkg program admit)))
         ((eq program t) evs)
         ;; config :memoize events go out as they are
         ((and (consp (car evs)) (eq (car (car evs)) (quote acl2::memoize)))
-         (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+         (cons (car evs) (wrap-try-logic (cdr evs) pkg program admit)))
         ;; config :termination lemmas go out as they are
         ((and (consp (car evs)) (member-eq (car (car evs)) (quote (acl2::defthm acl2::defthmd))))
-         (cons (car evs) (wrap-try-logic (cdr evs) pkg program)))
+         (cons (car evs) (wrap-try-logic (cdr evs) pkg program admit)))
         ;; an event with a :guard (style :idiom, T3 S3c, S3d): first guard T,
         ;; which asks nothing of the callers (T3 S3d second pass: for every
         ;; event, not only helpers), then the guarded version with its guards
         ;; verified, else as without the guard
+        ;; a recorded event goes out as its successful alternative
+        ((and (natp program) (admit-entry (car evs) admit))
+         (let ((e (admit-entry (car evs) admit)))
+           (append (admit-direct (car evs) (cadr e) (caddr e) pkg)
+                   (wrap-try-logic (cdr evs) pkg program admit))))
         ((and (natp program) (event-has-guard (car evs)))
          (list* (list (intern$ "%TRY-GUARDED-T" pkg) program (car evs) :t-first)
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
-                (wrap-try-logic (cdr evs) pkg program)))
+                (wrap-try-logic (cdr evs) pkg program admit)))
         ((natp program)
          (list* (list (intern$ "%TRY-LOGIC-T" pkg) program (car evs))
                 (list (intern$ "%TRY-GUARDS-T" pkg) program (event-first-name (car evs)))
-                (wrap-try-logic (cdr evs) pkg program)))
+                (wrap-try-logic (cdr evs) pkg program admit)))
         (t (list* (list (intern$ "%TRY-LOGIC" pkg) (car evs))
            (list (intern$ "%TRY-GUARDS" pkg) (event-first-name (car evs)))
-           (wrap-try-logic (cdr evs) pkg program)))))
+           (wrap-try-logic (cdr evs) pkg program admit)))))
 
 (defun clashing-exports (syms names)
   (cond ((endp syms) nil)
@@ -847,13 +922,13 @@
         ((config-entries config :logic) (nfix (cadr (member :seconds (car (config-entries config :logic))))))
         (t nil)))
 
-(defun write-parts (parts prev target program state)
+(defun write-parts (parts prev target program admit state)
   ;; each part: (in-package), include the previous part (the runtime for the
   ;; first), the defaults that are local to a book, then its events
   (if (endp parts) (mv nil state)
     (let* ((pkg (tgt :pkg target))
            (book (part-book (car (car parts))))
-           (forms (wrap-try-logic (convert-gsyms (cdr (car parts)) pkg) pkg program)))
+           (forms (wrap-try-logic (convert-gsyms (cdr (car parts)) pkg) pkg program admit)))
       (mv-let (erp state)
         (write-file (concatenate 'string (tgt :outdir target) book ".lisp")
                     (list* (concatenate 'string "; GENERATED by translate/il2acl2 from translate/" (tgt :il target)
@@ -876,7 +951,7 @@
                                  "")))
                     forms state)
         (if erp (mv erp state)
-          (write-parts (cdr parts) book target program state))))))
+          (write-parts (cdr parts) book target program admit state))))))
 
 ; --- Phase 2 -----------------------------------------------------------
 
@@ -995,10 +1070,17 @@
           (mv (msg "Translator symbols leaked into generated code: ~x0" bad) state)
         (mv-let (rt-files rt-book state) (rt-files-for (tgt :version target) state)
          (declare (ignore rt-files))
-        (mv-let (erp state) (write-parts parts rt-book target (certify-mode config) state)
+        (mv-let (erp admit state)
+          ;; the record of successful alternatives (target :admit), optional
+          (if (tgt :admit target)
+              (mv-let (erp objs state) (read-il-file (tgt :admit target) state)
+                (mv erp (car objs) state))
+            (mv nil nil state))
+         (if erp (mv erp state)
+        (mv-let (erp state) (write-parts parts rt-book target (certify-mode config) admit state)
           (if erp (mv erp state)
             (write-file (concatenate 'string (tgt :outdir target) (tgt :book target) ".lisp")
-                        header nil state))))))))
+                        header nil state))))))))))
 
 (defun gen-phase1 (target state)
   ;; the declarations map is optional: without it everything is one part
