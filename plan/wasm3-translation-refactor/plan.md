@@ -298,6 +298,14 @@
   format are at 26%, syntax at 72%.
 - **User decision 2026-12-09: L5 and L6 are cancelled; proceed with T4.**
   The sequence splits were not named and stay open.
+- **T4 is stopped at its first item, a user decision: replace today's
+  output or live alongside it** ([T4-switch-over](notes/T4-switch-over.md)).
+  The evidence: the idiom generator loads today's output for witnesses;
+  the engine (702 theorems) is stated and proved about `w3t::` functions;
+  107 of the 117 functions it and the demo name exist in both outputs,
+  but with other bodies; no theorem links the two outputs, the suite
+  does. Options: alongside; alongside with a bridge theorem `w3s::step =
+  w3t::step`; replace. Asked 2026-12-09.
 - **The FTY types are in the parts** (S3b, [T3-fty-guards](notes/T3-fty-guards.md)):
   - Each unit's FTY events are at its IL position in the parts, package
     `W3S`. FTY defines `NAME-P` for the 97 sums, products and records,
