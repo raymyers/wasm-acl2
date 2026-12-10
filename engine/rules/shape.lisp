@@ -112,7 +112,7 @@
 
 (defthm val-p-when-ref-p
   (implies (w3t::ref-p x) (w3t::val-p x))
-  :hints (("Goal" :in-theory (enable w3t::val-p w3t::ref-p))))
+  :hints (("Goal" :expand ((w3t::val-p x) (w3t::ref-p x)))))
 
 (defthm consp-of-last-when-redex-shape-p
   (implies (and (redex-shape-p kw l) kw)
@@ -230,25 +230,36 @@
   (declare (xargs :mode :program))
   (if (eq (rule-kind fn) :pure) `(,fn l) `(,fn (list :|%;%| z l))))
 
-; The length a fixed-shape rule asks of its list: the first test
-; (equal (len <variable>) 'n) of its body.
+; The length a fixed-shape rule asks of its list. The rule's body is a
+; CASE-MATCH on its argument, whose translation ends the pattern of the
+; instruction list with the test (eq (cdr^n <list>) 'nil): N is the length.
+; <list> is the argument (pure rules) or its third element.
+(defun cdr-depth (term base)
+  (declare (xargs :mode :program))
+  (cond ((equal term base) 0)
+        ((and (consp term) (eq (car term) 'cdr))
+         (let ((d (cdr-depth (cadr term) base))) (and d (+ 1 d))))
+        (t nil)))
+
 (mutual-recursion
- (defun len-tests (term)
+ (defun len-tests (term base)
    (declare (xargs :mode :program))
    (cond ((or (atom term) (eq (car term) 'quote)) nil)
          ((consp (car term))
-          (append (len-tests-list (cdr term)) (len-tests (caddr (car term)))))
-         ((and (eq (car term) 'equal) (consp (cadr term)) (eq (car (cadr term)) 'len)
-               (symbolp (cadr (cadr term))) (quotep (caddr term)))
-          (list (cadr (caddr term))))
-         (t (len-tests-list (cdr term)))))
- (defun len-tests-list (terms)
+          (append (len-tests-list (cdr term) base) (len-tests (caddr (car term)) base)))
+         ((and (member-eq (car term) '(eq equal)) (equal (caddr term) ''nil)
+               (cdr-depth (cadr term) base))
+          (list (cdr-depth (cadr term) base)))
+         (t (len-tests-list (cdr term) base))))
+ (defun len-tests-list (terms base)
    (declare (xargs :mode :program))
-   (if (atom terms) nil (append (len-tests (car terms)) (len-tests-list (cdr terms))))))
+   (if (atom terms) nil (append (len-tests (car terms) base) (len-tests-list (cdr terms) base)))))
 
 (defun rule-length (fn wrld)
   (declare (xargs :mode :program))
-  (car (len-tests (getpropc fn 'acl2::unnormalized-body nil wrld))))
+  (let ((a (car (getpropc fn 'acl2::formals nil wrld))))
+    (car (len-tests (getpropc fn 'acl2::unnormalized-body nil wrld)
+                    (if (eq (rule-kind fn) :pure) a `(car (cdr (cdr ,a))))))))
 
 (defun shape-lemma (fn)
   (declare (xargs :mode :program))
@@ -355,9 +366,7 @@
 ; instructions, catch clauses): no rule of *VARIABLE-SHAPE-RULES* uses them
 ; on its operands
 (defconst *match-fns-not-values*
-  '(w3t::step/match248 w3t::step/match232 w3t::step/match58
-    w3t::step_read/split/match573 w3t::step_read/split/match554
-    w3t::step_read/match824 w3t::step_read/match805))
+  '(w3t::step/match58))
 
 (set-prover-step-limit 100000000)
 (make-event `(progn ,@(match-lemmas (all-match-fns (w state)))))

@@ -38,6 +38,10 @@
 (in-package "WE")
 (include-book "../../translate/gen/wasm-3.0/wasm3")
 
+; The specification's FTY types bring std/lists with them. The engine's
+; books keep (revappend x nil) as it is (lib/lists.lisp) and MV-NTH closed.
+(in-theory (disable acl2::revappend-removal))
+
 ; ---------------------------------------------------------------------------
 ; Lists, with guard T
 
@@ -194,7 +198,8 @@
         (step (set-difference-eq
                (rule-calls (getpropc 'w3t::step 'acl2::unnormalized-body nil wrld))
                *skipped-step-rules*)))
-    (append pure read step)))
+    ; (or a b) translates to (if a a b): each call is found twice
+    (remove-duplicates-eq (append pure read step))))
 
 (defun place-alist (rules acc)          ; place -> rules, in STEP's order
   (declare (xargs :mode :program))
@@ -252,8 +257,9 @@
 
 (defun func-params (store a)            ; parameters of function address A
   (declare (xargs :guard t))
-  (let* ((fi (nth-t a (wrt::%get-field store :funcs)))
-         (ex (ec-call (w3t::expand (wrt::%get-field fi :type)))))
+  ; read as Step/call_ref-func reads it: the store's typed accessors
+  (let* ((fi (nth-t a (ec-call (w3t::store->funcs store))))
+         (ex (ec-call (w3t::expand (ec-call (w3t::funcinst->type fi))))))
     (car-t (drop-n 1 (car-t ex)))))         ; (:FUNC%-> t1* t2*)
 
 (defun redex-arity (i z vals)
@@ -270,7 +276,7 @@
      (len-t (functype-params (ec-call (w3t::$blocktype_ z (entry-n i))))))
     (:throw                               ; the parameters of the tag's type, as Step/throw
      (let ((ex (ec-call (w3t::expand (ec-call (w3t::$as_deftype
-                                               (wrt::%get-field (ec-call (w3t::$tag z (entry-n i))) :type)))))))
+                                               (ec-call (w3t::taginst->type (ec-call (w3t::$tag z (entry-n i)))))))))))
        (len-t (car-t (drop-n 1 (car-t ex))))))
     (:call_ref
      (let ((ref (car-t vals)))

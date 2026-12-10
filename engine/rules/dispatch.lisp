@@ -32,11 +32,12 @@
  (let ((wrld (w state)))
    `(progn
       (defconst *pure-rule-fns*
-        ',(rule-calls (getpropc 'w3t::step_pure 'acl2::unnormalized-body nil wrld)))
+        ',(remove-duplicates-eq (rule-calls (getpropc 'w3t::step_pure 'acl2::unnormalized-body nil wrld))))
       (defconst *read-rule-fns*
-        ',(rule-calls (getpropc 'w3t::step_read/split 'acl2::unnormalized-body nil wrld)))
+        ',(remove-duplicates-eq (rule-calls (getpropc 'w3t::step_read/split 'acl2::unnormalized-body nil wrld))))
       (defconst *own-rule-fns*
-        ',(set-difference-eq (rule-calls (getpropc 'w3t::step 'acl2::unnormalized-body nil wrld))
+        ',(set-difference-eq (remove-duplicates-eq
+                              (rule-calls (getpropc 'w3t::step 'acl2::unnormalized-body nil wrld)))
                              *skipped-step-rules*)))))
 
 ; the elements of RULES that are in SET, in the order of RULES
@@ -130,9 +131,9 @@
 ; STEP-OWN: what STEP tries after its two relations and its four context
 ; rules. The body is read from STEP's own.
 
-(defun step-rest (term n)               ; TERM is ((lambda (%r ..) (if %r %r REST)) ..)
+(defun step-rest (term n)               ; TERM is (if R R REST): STEP's body is an OR
   (declare (xargs :mode :program))
-  (if (zp n) term (step-rest (cadddr (caddr (car term))) (1- n))))
+  (if (zp n) term (step-rest (cadddr term) (1- n))))
 
 (make-event
  `(defun step-own (w3t::%a0)

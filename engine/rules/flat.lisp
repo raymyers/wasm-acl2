@@ -34,12 +34,12 @@
 ; FLAT-SEARCH: the search of Step/ctxt-instrs
 
 (defthm step/match13-of-vals
-  (implies (vals-p x) (equal (w3t::step/match13 x) (list (list x))))
-  :hints (("Goal" :induct (len x) :in-theory (enable w3t::step/match13))))
+  (implies (vals-p x) (equal (w3t::step_pure/match30 x) (list (list x))))
+  :hints (("Goal" :induct (len x) :in-theory (enable w3t::step_pure/match30))))
 
 (defthm step/iter20-of-true-list
-  (implies (true-listp x) (equal (w3t::step/iter20 x) x))
-  :hints (("Goal" :induct (len x) :in-theory (enable w3t::step/iter20))))
+  (implies (true-listp x) (equal (w3t::$lift_result/iter1 x) x))
+  :hints (("Goal" :induct (len x) :in-theory (enable w3t::$lift_result/iter1))))
 
 ; K counts down from the number of values, as STEP/SEARCH21 does: the step
 ; inside is tried on the values from K on and the instruction, so with the
@@ -92,9 +92,20 @@
                 (true-listp (cdr (car (w3t::step c))))
                 (equal (len (cdr (car (w3t::step c)))) 2)
                 (true-listp (caddr (car (w3t::step c))))
-                (equal (cdr (w3t::step c)) nil)))
+                (equal (cdr (w3t::step c)) nil)
+                ; as the CASE-MATCH of the search tests it
+                (consp (cdr (car (w3t::step c))))
+                (consp (cddr (car (w3t::step c))))
+                (equal (cdddr (car (w3t::step c))) nil)))
   :hints (("Goal" :use step-result-shape
                   :in-theory (e/d (step-result-p) (step-result-shape)))))
+
+; a step's result rebuilt from its head and its tail
+(defthm step-result-rebuilt
+  (implies (w3t::step c)
+           (equal (list (cons :|%;%| (cdr (car (w3t::step c))))) (w3t::step c)))
+  :hints (("Goal" :use step-result-components
+                  :in-theory (disable step-result-components))))
 
 (defthm step/search21-becomes-flat-search
   (implies (and (vals-p x) (not (w3t::val-p i)) (true-listp r) (natp k) (<= k (len x))

@@ -26,6 +26,8 @@
 (local (include-book "std/lists/revappend" :dir :system))
 (local (include-book "std/lists/rev" :dir :system))
 (local (include-book "arithmetic/top" :dir :system))
+; machine.lisp disables this rule of std/lists for the engine; the proofs here use it
+(local (in-theory (enable acl2::revappend-removal)))
 
 (set-prover-step-limit 1000000)
 

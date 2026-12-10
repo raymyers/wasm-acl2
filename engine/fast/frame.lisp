@@ -13,14 +13,9 @@
 ; lemmas that were stated here, V0 of plan2.md)
 (include-book "../lib/records")
 
-; A store record has all its fields. (Stores made by $instantiate do; the
-; stobj machine keeps this as part of its invariant.)
-(defun store-fields-p (s)
-  (and (consp s) (alistp (cdr s))
-       (assoc-equal :tags (cdr s)) (assoc-equal :globals (cdr s)) (assoc-equal :mems (cdr s))
-       (assoc-equal :tables (cdr s)) (assoc-equal :funcs (cdr s)) (assoc-equal :datas (cdr s))
-       (assoc-equal :elems (cdr s)) (assoc-equal :structs (cdr s)) (assoc-equal :arrays (cdr s))
-       (assoc-equal :exns (cdr s)) t))
+; the store as the specification reads it: STORE-FIELDS-P, and the typed
+; accessors in terms of %GET-FIELD
+(include-book "../lib/store")
 
 ; --- the store with memory 0's bytes replaced -------------------------------
 
@@ -45,20 +40,27 @@
   (let ((id (rule-id fn)))
     (or (search "LOAD" id) (search "STORE" id) (search "MEMORY." id))))
 
+; Two attempts per rule: with the record operations closed (the rules of
+; lib/store apply: the typed accessors of the store), then with them open
+; (the rules of lib/records apply).
 (defun frame-lemma (fn kind)
   (declare (xargs :mode :program))
-  (let ((name (intern-in-package-of-symbol
-               (concatenate 'string (symbol-name fn) "-IGNORES-BYTES") 'we::here)))
-    `(make-event
-      '(:or (defthm ,name
-              ,(if (eq kind :read)
-                   `(equal (,fn (list :|%;%| (put-z-bytes z b) l))
-                           (,fn (list :|%;%| (put-z-bytes z nil) l)))
+  (let* ((name (intern-in-package-of-symbol
+                (concatenate 'string (symbol-name fn) "-IGNORES-BYTES") 'we::here))
+         (stmt (if (eq kind :read)
+                   `(implies (store-fields-p (cadr z))
+                             (equal (,fn (list :|%;%| (put-z-bytes z b) l))
+                                    (,fn (list :|%;%| (put-z-bytes z nil) l))))
                  `(implies (and (consp (wrt::%get-field (cadr z) :mems)) (true-listp z) (equal (len z) 3)
                                 (store-fields-p (cadr z)))
                            (equal (,fn (list :|%;%| (put-z-bytes z b) l))
-                                  (put-result-bytes (,fn (list :|%;%| (put-z-bytes z nil) l)) b))))
-              :hints (("Goal" :in-theory (enable ,fn) :do-not-induct t)))
+                                  (put-result-bytes (,fn (list :|%;%| (put-z-bytes z nil) l)) b))))))
+    `(make-event
+      '(:or (defthm ,name ,stmt
+              :hints (("Goal" :in-theory (e/d (,fn) (wrt::%get-field wrt::%put-field))
+                              :do-not-induct t)))
+            (defthm ,name ,stmt
+              :hints (("Goal" :in-theory (enable ,fn store-fields-p fields-are) :do-not-induct t)))
             (value-triple (cw "FRAME-FAILED ~x0~%" ',fn))))))
 
 ; Rules whose frame lemma does not prove with this library: they read a
