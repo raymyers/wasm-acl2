@@ -1,8 +1,7 @@
 ; Hand-written SpecTec builtins (hint(builtin) in 3-numerics.spectec) and
-; config overrides (config/wasm-1.0.lsp) for the generated W1T semantics.
-; These are the ONLY hand-written semantic definitions (plan §2.4).
+; config overrides (config/wasm-3.0.lsp) for the generated semantics.
 ;
-; Encoding (plan §2.2): iN/uN/byte/char are naturals; fN is (:POS mag) or
+; Encoding: iN/uN/byte/char are naturals; fN is (:POS mag) or
 ; (:NEG mag) with mag = (:NORM m e) | (:SUBNORM m) | (:INF) | (:NAN m);
 ; a NAN payload m is the significand; ? and * are lists.
 (in-package "WRT")
@@ -10,7 +9,7 @@
 (include-book "prelude")
 
 ; ---------------------------------------------------------------------
-; Override: $utf8 (config/wasm-1.0.lsp). UTF-8 encoding of a char list,
+; Override: $utf8 (config/wasm-3.0.lsp). UTF-8 encoding of a char list,
 ; matching the four clauses of A-binary.spectec $utf8.
 
 ; A value that is not a character (a surrogate U+D800-DFFF or above U+10FFFF:
@@ -56,7 +55,7 @@
             (t (list #x110000))))))                    ; not a char: rejected
 
 ; ---------------------------------------------------------------------
-; Builtins (plan §2.4). Written from the WASM 1.0 spec text, in pure ACL2
+; Builtins. Written from the WASM spec text, in pure ACL2
 ; (no community books), independently of WASM1. Logic mode; guards are not
 ; verified (T8). Float results are lists (fN* in SpecTec: the spec allows a
 ; set of results for NaNs); we return exactly one, using the canonical NaN.

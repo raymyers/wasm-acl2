@@ -1,12 +1,9 @@
-; FTY types for the whole syntax, for the style :idiom
-; (plan/wasm3-translation-refactor T3 S2). Moved from the prototype
-; translate/idiom/fty/gen (T1), which wrote one recursive group at a time.
+; FTY types for the whole syntax (guide: README.md, "Syntax definitions").
 ;
-; Run between the main translator's two phases, by `make gen
-; STYLE=idiom` (il2acl2/run-idiom.lsp; fty-idiom at the end of this file):
-; the types go into the parts of the idiom output at their IL position, in
-; its package (W<major>S), and take the generated recognizers' names (T3
-; S3b), so the rules' type tests call them. The package imports ACL2's
+; Run between the translator's two phases, by `make gen` (run.lsp;
+; fty-idiom at the end of this file): the types go into the parts of the
+; output at their IL position, in its package, and take the generated
+; recognizers' names, so the rules' type tests call them. The package imports ACL2's
 ; exports and the standard names (B*, DEFINE, ...), minus every name the
 ; generated code or the types define or use.
 ;
@@ -23,7 +20,7 @@
 ; A recursive group is one DEFTYPES when its FTY references form a cycle;
 ; otherwise each type is its own event, ordered. A variant named in the idiom
 ; config's :families entry (instr) is split into the spec's families
-; (T1 option 2), with a family-free kind function NAME-FLAT-KIND.
+;, with a family-free kind function NAME-FLAT-KIND.
 ; A list X* of a type gets one DEFLIST X-LIST, an option X? one fixtype
 ; X-OPT, made where first needed. Fields are named after the spec's
 ; variable for their type (var l : labelidx gives L-STAR for labelidx*).
@@ -403,8 +400,8 @@
 
 (defun leaf-events (id wit verified cx)
   ;; the fixtype of the generated recognizer NAME-P, which stays, and its
-  ;; basic fact. FTY needs a guard-verified recognizer: when today's twin's
-  ;; guards are not verified (u32: un has none), the fixtype's is
+  ;; basic fact. FTY needs a guard-verified recognizer: when the compiler's NAME-P has
+  ;; unverified guards (u32: un has none), the fixtype's is
   ;; NAME-P/FTY, NAME-P through EC-CALL (disabled).
   (let* ((name (fty-base id cx)) (x (fsym "X")) (gen (type-pred id cx))
          (pred (if verified gen (fixtype-pred id cx)))
@@ -633,7 +630,7 @@
                (mv-let (rest ok) (topo-evs (remove-equal ev evs) (cons (ev-name ev) done) names (1- n))
                  (mv (cons ev rest) ok)))))))
 
-;; --- Split: a variant's cases in the spec's families (T1 option 2) --------
+;; --- Split: a variant's cases in the spec's families --------
 ;;
 ;; FTY's deftranssum refuses recursive members, so the join is a defflexsum.
 ;; The recursive cases stay direct products of the sum. The others, in IL
@@ -929,7 +926,7 @@
          (cons (list 'in-theory (list 'enable (type-pred (car ids) cx))) (enum-enables (cdr ids) cx)))
         (t (enum-enables (cdr ids) cx))))
 
-; Record reads (T3 S4): for each field of a record, a theorem that its FTY
+; Record reads: for each field of a record, a theorem that its FTY
 ; accessor is the literal translation's read when the value has the type,
 ;   (implies (context-p x) (equal (context->locals x) (%get-field x :locals))),
 ; with two local lemmas about LEN that the record's shape test needs.
@@ -996,13 +993,13 @@
         (t (+ (count-rec-access (car x)) (count-rec-access (cdr x))))))
 
 (defun unverified-leaves (ids cx state)
-  ;; the leaves whose generated recognizer (today's twin) has unverified guards
+  ;; the leaves whose generated recognizer (the compiler's NAME-P) has unverified guards
   (cond ((endp ids) nil)
         ((wit-compliant (tbl-name :typ (car ids) cx) state)
          (unverified-leaves (cdr ids) cx state))
         (t (cons (car ids) (unverified-leaves (cdr ids) cx state)))))
 
-; Lists the guards need (T3 S3d): X-LIST for each X* that a function's
+; Lists the guards need: X-LIST for each X* that a function's
 ; recorded formal types name (cx :fn-types; typevar* has no field of that
 ; type), made after X's unit when no field made it before.
 (defun wanted-list-ids (tys acc)
@@ -1161,7 +1158,7 @@
   (union-eq *fty-std-imports*
             (union-eq *acl2-exports* *common-lisp-symbols-from-main-lisp-package*)))
 
-;; --- Inversion lemmas and rule guards (T3 S3c) ---------------------------
+;; --- Inversion lemmas and rule guards ---------------------------
 ;;
 ;; The rules take values apart by CASE-MATCH patterns (car/cdr), and FTY's
 ;; recognizers are disabled. A guard proof that needs a field's type, such as
@@ -1200,10 +1197,7 @@
         ((atom body) body)
         (t (cons (subst-xvar (car body) x) (subst-xvar (cdr body) x)))))
 
-;; T3 (2026-12-09): a plain DEFTHM. Until then each lemma was one alternative
-;; of a (make-event '(:or (with-prover-step-limit 200000 ...) (value-triple
-;; '(:not-proved name)))), five more lines each; all 400 of the 3.0 output
-;; are proved. A lemma that fails now stops the certification of its book.
+;; A plain DEFTHM: a lemma that fails stops the certification of its book.
 (defun inv-lemma (name pred tag concl)
   (let ((x (fsym "X")))
     (list 'defthm name
@@ -1394,7 +1388,7 @@
       (mv-let (rest n) (guarded-parts (cdr parts) fntypes pmap cx n)
         (mv (cons (cons (car (car parts)) evs) rest) n)))))
 
-; --- The types in the parts (T3 S3b) --------------------------------------
+; --- The types in the parts --------------------------------------
 ;
 ; Runs after the main translator's phase 1 (emit.lisp), which left the parts
 ; in state global IL2ACL2-GEN. The target has the main run's fields and
@@ -1552,7 +1546,7 @@
         (t (fty-alias-vars (cdr ids) vars cx))))
 
 
-; The imports of the idiom output's package before it leaves names out:
+; The imports of the output's package before it leaves names out:
 ; ACL2's exports and the standard names (B*, DEFINE, ...).
 (defun idiom-imports () (union-eq *fty-std-imports* *acl2-exports*))
 
@@ -1561,7 +1555,7 @@
    (concatenate 'string (tgt :outdir target) "package.lsp")
    (list "; GENERATED by translate/il2acl2 -- do not edit."
          (concatenate 'string "; " (tgt :pkg target) ": the package of the generated WASM "
-                      (tgt :version target) " semantics, style :idiom, with its FTY types.")
+                      (tgt :version target) " semantics, with its FTY types.")
          "; It imports *acl2-exports* and B*, DEFINE and other standard names, minus"
          "; every name the generated code or the types define or bind, or FTY may"
          "; derive from a type name, plus the names rt/ defines (package WRT)."
@@ -1574,7 +1568,7 @@
                      (list 'quote (acl2::merge-sort-symbol< (remove-duplicates-eq (wrt-symbols rt-names)))))))
    state))
 
-; --- Cross-check of the helpers' guards (T3 S3d) ----------------------------
+; --- Cross-check of the helpers' guards ----------------------------
 ;
 ; The compiler records the types of an iteration helper's formals from its
 ; own map of the variables in scope (compile.lisp, cx :var-ftypes). A wrong
@@ -1759,9 +1753,9 @@
     (gc-helpers ds ds (gc-pools forms cx nil) helpers pmap cx (list nil 0 0 0 0))))
 
 ;; CASE-MATCH tests a list of n elements as n CONSPs and a final NIL; the
-;; recognizers and today's shape tests say TRUE-LISTP and (LEN x) = n. This
-;; rule, first in the idiom output, relates the two in its guard and
-;; termination proofs (T3-shapes: without it ten functions whose callees
+;; recognizers and the compiler's shape tests say TRUE-LISTP and (LEN x) = n. This
+;; rule, first in the output, relates the two in its guard and
+;; termination proofs (without it ten functions whose callees
 ;; became CASE-MATCHes lose their verified guards).
 (defun len-lemma ()
   (let ((x (gsym "L")) (n (gsym "N")))
@@ -1772,7 +1766,7 @@
                             (list 'and (list 'consp x)
                                   (list 'equal (list 'len (list 'cdr x)) (list '1- n)))))))))
 
-;; T3 L4 (idiom.lisp, "Size tests decided statically"): the %SIZE of a part
+;; For idiom.lisp, "Size tests decided statically": the %SIZE of a part
 ;; and of a slice of a value, for the termination proofs of the functions
 ;; whose run-time size test went. Only %SIZE-CAR and %SIZE-CDR are enabled.
 (defun gsym-tmpl (x names)
@@ -1830,7 +1824,7 @@
     (cons (cons (car (car parts)) (cons (len-lemma) (append (size-lemmas) (cdr (car parts)))))
           (cdr parts))))
 
-;; --- Derived checks (T3 L2, notes/T3-derived-check.md) ----------------------
+;; --- Derived checks ----------------------
 ;;
 ;; A relation in the mode :multi has two variants: the check R(inputs,
 ;; output) and the output variant R/SPLIT(inputs), each with a function per

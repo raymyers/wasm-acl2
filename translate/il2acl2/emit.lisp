@@ -1,10 +1,10 @@
-; Emitter: compile the whole IL and write translate/gen/ (plan §1, §3).
+; Emitter: compile the whole IL and write translate/gen/.
 ;
-; Two phases, because the W1T package's imports depend on the generated
+; Two phases, because the output package's imports depend on the generated
 ; names (every ACL2 export whose name we define or bind is left out):
 ;   phase 1 (package IL2ACL2): compile, write <outdir>/package.lsp + portcullis
 ;   -- the run script then ld's <outdir>/package.lsp --
-;   phase 2 (current package: the target's, e.g. W1T): print <outdir>/<book>.lisp
+;   phase 2 (current package: the target's, W3T): print <outdir>/<book>.lisp
 ; Both phases are deterministic functions of the IL and the config.
 (in-package "IL2ACL2")
 (include-book "top")
@@ -21,8 +21,8 @@
         ((consp x) (collect-gsyms (cdr x) (collect-gsyms (car x) acc)))
         (t acc)))
 
-; Config override code (:%w1t-override . forms) is written with translator-package
-; symbols; they become W1T symbols here. Elsewhere such symbols are an error.
+; Config override code (:%gen-override . forms) is written with translator-package
+; symbols; they become symbols of the output package here. Elsewhere such symbols are an error.
 (defun override-syms (x pkg)
   (cond ((and (symbolp x) x (equal (symbol-package-name x) "IL2ACL2")) (intern$ (symbol-name x) pkg))
         ((consp x) (cons (override-syms (car x) pkg) (override-syms (cdr x) pkg)))
@@ -30,12 +30,12 @@
 
 (defun convert-gsyms (x pkg)
   (cond ((gsym-p x) (intern$ (cdr x) pkg))
-        ((and (consp x) (eq (car x) :%w1t-override)) (override-syms (cdr x) pkg))
+        ((and (consp x) (eq (car x) :%gen-override)) (override-syms (cdr x) pkg))
         ((consp x) (cons (convert-gsyms (car x) pkg) (convert-gsyms (cdr x) pkg)))
         (t x)))
 
-; Every symbol in generated code must be a W1T, ACL2, or keyword symbol (or
-; FTY's, for the FTY types of the style :idiom).
+; Every symbol in generated code must be a symbol of the output package, of ACL2
+; or FTY, or a keyword.
 (defun foreign-symbols (x pkg acc)
   (cond ((and (symbolp x) x (not (eq x t))
               (not (member-equal (symbol-package-name x) (list pkg "WRT" "ACL2" "KEYWORD" "COMMON-LISP" "FTY"))))
@@ -44,7 +44,7 @@
         (t acc)))
 
 (defun event-first-name (ev)
-  (cond ((and (consp ev) (eq (car ev) :%w1t-override)) (event-first-name (cdr ev))) ((and (consp ev) (eq (car ev) 'defun)) (cadr ev))
+  (cond ((and (consp ev) (eq (car ev) :%gen-override)) (event-first-name (cdr ev))) ((and (consp ev) (eq (car ev) 'defun)) (cadr ev))
         ((and (consp ev) (eq (car ev) 'mutual-recursion)) (cadr (cadr ev)))
         (t nil)))
 
@@ -133,12 +133,12 @@
          (assoc-equal (symbol-name name) admit))))
 
 ; each event: (%TRY-LOGIC ev) then (%TRY-GUARDS name); with PROGRAM (config
-; :program, wasm3 M0) the event as it is, under the book's (program) default
+; :program) the event as it is, under the book's (program) default
 (defun wrap-try-logic (evs pkg program admit)
   ;; PROGRAM: nil (the default attempts), t (config :program: the events as
-  ;; they are) or a number of seconds (config :logic: timed attempts, wasm3 M9).
+  ;; they are) or a number of seconds (config :logic: timed attempts).
   (cond ((endp evs) nil)
-        ;; the FTY types of a unit (style :idiom, fty.lisp) go out as they
+        ;; the FTY types of a unit (fty.lisp) go out as they
         ;; are, with guards verified (FTY needs that of its functions)
         ((and (consp (car evs)) (eq (car (car evs)) :%fty-unit)
               (consp (cdr evs)) (consp (cadr evs)) (eq (car (cadr evs)) :%fty-unit))
@@ -155,8 +155,8 @@
         ;; config :termination lemmas go out as they are
         ((and (consp (car evs)) (member-eq (car (car evs)) (quote (acl2::defthm acl2::defthmd))))
          (cons (car evs) (wrap-try-logic (cdr evs) pkg program admit)))
-        ;; an event with a :guard (style :idiom, T3 S3c, S3d): first guard T,
-        ;; which asks nothing of the callers (T3 S3d second pass: for every
+        ;; an event with a :guard: first guard T,
+        ;; which asks nothing of the callers (for every
         ;; event, not only helpers), then the guarded version with its guards
         ;; verified, else as without the guard
         ;; a recorded event goes out as its successful alternative
@@ -259,7 +259,7 @@
   (if (endp es) nil
     (append (cadr (member :pairs (car es))) (inverse-pairs (cdr es)))))
 
-; Inverse pairs (wasm3 prep P3): from the IL's hint(inverse $g) on def f,
+; Inverse pairs: from the IL's hint(inverse $g) on def f,
 ; then from :def overrides that declare :inverse (a hand-written partner),
 ; then from any :inverse config entries. ("f" . "g") in that order.
 (defun hint-entry-inverses (id entries)
@@ -301,7 +301,7 @@
     (append (cadr (member :pairs (car es))) (sized-pairs (cdr es)))))
 
 (defun typ-defs (forms)
-  ;; alist syntax id -> its TYP form (finite types for existential search, G5)
+  ;; alist syntax id -> its TYP form (finite types for existential search)
   (cond ((endp forms) nil)
         ((is (car forms) "REC") (append (typ-defs (cdr (car forms))) (typ-defs (cdr forms))))
         ((is (car forms) "TYP") (cons (cons (second (car forms)) (car forms)) (typ-defs (cdr forms))))
@@ -309,7 +309,7 @@
 
 (defun def-results (forms)
   ;; alist def id -> its result type id, when that is a type without
-  ;; arguments (style :idiom: record reads, compile.lisp exp-record-id)
+  ;; arguments (record reads, compile.lisp exp-record-id)
   (cond ((endp forms) nil)
         ((is (car forms) "REC") (append (def-results (cdr (car forms))) (def-results (cdr forms))))
         ((is (car forms) "DEF")
@@ -321,7 +321,7 @@
         (t (def-results (cdr forms)))))
 
 (defun rel-defs (forms)
-  ;; alist relation id -> its REL form (output variants on demand, wasm3 M5)
+  ;; alist relation id -> its REL form (output variants on demand)
   (cond ((endp forms) nil)
         ((is (car forms) "REC") (append (rel-defs (cdr (car forms))) (rel-defs (cdr forms))))
         ((is (car forms) "REL") (cons (cons (second (car forms)) (car forms)) (rel-defs (cdr forms))))
@@ -329,7 +329,7 @@
 
 (defun opt-result-defs (forms)
   ;; ids of the defs whose result type is an option X? (partial defs, e.g. the
-  ;; inverse $inv_isize: an inverse binding takes the element, wasm3 M4)
+  ;; inverse $inv_isize: an inverse binding takes the element)
   (cond ((endp forms) nil)
         ((is (car forms) "REC") (append (opt-result-defs (cdr (car forms))) (opt-result-defs (cdr forms))))
         ((and (is (car forms) "DEF")
@@ -373,9 +373,8 @@
 ; Config (:il-variant "f" :name "g" :drop-premises ("R" ...)): a copy of def
 ; f named g whose clauses lack the premises on the relations R (a rule
 ; premise, or an iteration of one). Placed right after f; f is unchanged.
-; wasm3 M4: instantiate_unchecked, $instantiate without Module_ok (a stub
-; until M7) and Externaddr_ok (which needs Module_ok's import types), the
-; test-only path of decision D6.
+; In use: instantiate_unchecked, $instantiate without Module_ok and
+; Externaddr_ok, for tests that instantiate a module without validating it.
 (defun prem-on-p (x names)
   (and (consp x)
        (or (and (is x "RULE") (member-equal (second x) names))
@@ -444,7 +443,7 @@
 
 (defun override-mode-pairs (es)
   ;; (:rel-override "Rel" :mode m ...) -> (("Rel" . m) ...): the mode of an
-  ;; overridden member of a rec group (wasm3 M6)
+  ;; overridden member of a rec group
   (cond ((endp es) nil)
         ((member :mode (car es)) (cons (cons (second (car es)) (cadr (member :mode (car es)))) (override-mode-pairs (cdr es))))
         (t (override-mode-pairs (cdr es)))))
@@ -463,10 +462,10 @@
             (concatenate (quote string) (string-downcase (head (car sk))) " " (second (car sk))))
           (skipped-summary (cdr sk)))))
 
-; --- Builtin classification (wasm3 prep P3, S7) --------------------------
+; --- Builtin classification --------------------------
 ;
 ; Every clause-less def is classified: :numeric (a hand-written function in
-; rt/), :choice (a nondeterminism parameter, D4), :host (a host hook such as
+; rt/), :choice (a nondeterminism parameter, fixed in rt/), :host (a host hook such as
 ; $hostcall) or :notation (only used in notation; ignored). Membership in a
 ; category comes from the config entry
 ;   (:builtins "categories" :choice (...) :host (...) :notation (...)
@@ -549,7 +548,7 @@
 
 (defconst *rt-files* '("rt/prelude.lisp" "rt/builtins.lisp"))
 
-; A spec version may add builtins of its own in rt/builtins-<v>.lisp (wasm3 M1:
+; A spec version may add builtins of its own in rt/builtins-<v>.lisp (
 ; rt/builtins-3.0.lisp, which includes rt/builtins). It is read for that
 ; version only, and its first generated part includes it, so the names of
 ; the other versions' packages and their generated code do not change.
@@ -562,7 +561,7 @@
           (mv (append *rt-files* (list f))
               (concatenate 'string "../../rt/builtins-" version) state))))))
 
-; --- Config validation (wasm3 prep P2, W5) -----------------------------
+; --- Config validation -----------------------------
 ;
 ; Every config entry must name something that exists in the IL, so a stale
 ; or misspelled entry is a hard error instead of silently doing nothing.
@@ -700,7 +699,7 @@
 (defun config-errors (config forms tbl)
   (config-errors-1 config forms tbl (config-overrides config)))
 
-; --- Parts: one generated book per source file (wasm3 prep P2, W7) --------
+; --- Parts: one generated book per source file --------
 ;
 ; decls (il/wasm-<v>.decls.lsp, from il2acl2/spec-decls.sh) maps each
 ; declaration (kind id file) to its .spectec file. A form's events go to the
@@ -786,8 +785,7 @@
 
 ; The forms phase 1 compiles (the IL with the config's patches and variants,
 ; higher-order arguments specialized) and the compilation context: (list forms
-; spec cx), spec being specialize-fn-args' three values. Also used by
-; translate/idiom/fty (plan/wasm3-translation-refactor T1).
+; spec cx), spec being specialize-fn-args' three values.
 (defun phase1-prep (forms hints config rt-names)
   (let* ((forms (apply-variants (apply-patches forms (config-entries config :il-patch))
                                 (config-entries config :il-variant)))
@@ -933,7 +931,7 @@
                           ""
                           (concatenate 'string "(in-package \"" pkg "\")")
                           ""
-                          ;; style :idiom: the FTY types (fty.lisp), in the first part, before
+                          ;; the FTY types (fty.lisp), in the first part, before
                           ;; the include of the runtime (so that the include last in a part is
                           ;; the one before it, as tests/sem/modes-lib reads it)
                           (append
@@ -984,15 +982,15 @@
                  "; (SpecTec rev: see translate/il/SPECTEC_REV). Do not edit: fix the translator,"
                  (concatenate 'string "; translate/" (tgt :config target) ", or translate/rt/ instead.")
                  ";"
-                 "; Contents, in IL order: a recognizer NAME-P for every syntax definition"
-                 "; and a function $NAME for every SpecTec function definition."
-                 "; Relations and grammars are not translated yet (plan T4-T7)."
+                 "; Contents, in IL order: a recognizer NAME-P for every syntax definition,"
+                 "; a function $NAME for every SpecTec function definition, one or more"
+                 "; functions for every relation, and a parser GRAM/NAME for every grammar."
                  ";"
                  "; Builtins and overrides (hand-written in translate/rt/builtins.lisp),"
                  "; as (name . arity):")
            (comment-lines ";   " (builtin-strings builtins))
            (if ho-dropped
-               (append (list ";" "; Defs with function parameters, replaced by specializations (G1):")
+               (append (list ";" "; Defs with function parameters, replaced by specializations:")
                        (comment-lines ";   " (list (join-words ho-dropped)))
                        (list (concatenate 'string "; Specializations (" (nat-str (len specialized)) "):"))
                        (comment-lines ";   " (list (join-words specialized))))
@@ -1020,14 +1018,14 @@
                        (comment-lines ";   " (partial-strings partial)))
              nil)
            (if kept-variants
-               (append (list ";" "; Kept output variants (config :keep-variant, wasm3 M6), for hand-written"
+               (append (list ";" "; Kept output variants (config :keep-variant), for hand-written"
                              "; code; they leave out the rules whose output is not computable:")
                        (comment-lines ";   " (list (join-words kept-variants)))
                        (list "; Rules left out of them:")
                        (comment-lines ";   " (list (join-words kept-dropped))))
              nil)
            (if enum-variants
-               (append (list ";" "; Enumeration variants (wasm3 M5): R/ENUM<i> returns every output i that a"
+               (append (list ";" "; Enumeration variants: R/ENUM<i> returns every output i that a"
                              "; rule of R gives for the inputs; a premise of the same rec group that"
                              "; needs that output searches the list (Heaptype_sub/trans: heaptype'):")
                        (comment-lines ";   " (list (join-words enum-variants)))
@@ -1038,14 +1036,14 @@
            (list ";" "; Rules dropped from the R/SPLIT variants of multi-mode relations (their"
                  "; output is not computable from the inputs; the R check variants keep them):")
            (comment-lines ";   " incomplete)
-           ;; style :idiom (T3 L2; idiom config :derived-check)
+           ;; idiom config :derived-check
            (if derived-checks
                (append (list ";" "; Derived checks (idiom config :derived-check): the relation is a function of"
                              "; its inputs, so its check variant R is (equal (R/SPLIT inputs) (list output))"
                              "; and has no rule functions of its own:")
                        (comment-lines ";   " (list (join-words (strip-cars derived-checks)))))
              nil)
-           ;; style :idiom (T3 L3; idiom.lisp, share-helpers)
+           ;; idiom.lisp, share-helpers
            (if shared-helpers
                (append (list ";" "; Shared helpers: a generated helper with the definition of an earlier one"
                              "; is not emitted, and its callers call the earlier one (gone kept):")

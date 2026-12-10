@@ -1,8 +1,8 @@
-; The idiom style's rule heads (plan/wasm3-translation-refactor T3 S3).
+; Rule heads as CASE-MATCH patterns (guide: README.md, "Pipeline").
 ;
 ; Every generated function whose body is a chain of
 ; tests and bindings (AND / LET*, as build-steps writes it) gets its leading
-; shape tests on its formals as CASE-MATCH patterns. Today's code
+; shape tests on its formals as CASE-MATCH patterns. The compiler's code
 ;
 ;   (and (true-listp %a0) (equal (len %a0) 4)
 ;        (let* ((%t4 (car %a0))) (and (val-p %t4) (let* ((val_1 %t4) ...
@@ -38,10 +38,9 @@
 ; and bindings are pure, so running them after the shape tests of later
 ; positions gives the same conjunction; and a variable named in the pattern
 ; has the value it had (the same path). Temporaries (%T...) that name a
-; position are replaced by the pattern's variable. Checked for the 3.0
-; output: plan/wasm3-translation-refactor/notes/T3-case-match.md.
+; position are replaced by the pattern's variable.
 ;
-; Since T3 L1 (notes/T3-shapes.md) the pass walks every term of a body:
+; The pass walks every term of a body:
 ;   - a computed value's shape is a CASE-MATCH on its variable, with !v for
 ;     a position that equals a variable bound before the match;
 ;   - the clauses of a function are a COND, the clauses of one CASE-MATCH,
@@ -373,7 +372,7 @@
              (st (st-put :body-fv fv st)))
         (mv (shaped-roots roots st) st used core fin)))))
 
-; Shapes of computed values (T3, "shape checks spelled out"): a binding
+; Shapes of computed values : a binding
 ; (v := e) followed by shape tests on v becomes
 ;   (let* ((v e)) (case-match v (pattern rest)))
 ; The chain (reverse PRE) ++ STEPS, FIN as a term.
@@ -451,7 +450,7 @@
 ;     bindings: (pattern result); consecutive ones on the same formal share
 ;     one CASE-MATCH, the rest of the clauses under its last clause, &;
 ;   - otherwise it stays wrapped, (list result) or NIL, with its heads as
-;     patterns; consecutive ones are (car (or clause ...)), or today's
+;     patterns; consecutive ones are (car (or clause ...)), or
 ;     (let ((%R (or clause ...))) (if %R (car %R) rest)) before other clauses.
 ; A spec name for a whole formal (v := formal) is replaced by the formal; the
 ; formal takes the name when the clauses agree on it.
@@ -548,7 +547,7 @@
           (acons (car formals) (car ns) (clause-renames (cdr formals) all al body))
         (clause-renames (cdr formals) all al body)))))
 
-; The body of a function with formals FORMALS, in the idiom style:
+; The body of a function with formals FORMALS, as it is written out:
 ; (mv body renames); renames, (formal . name), apply to the whole function.
 (mutual-recursion
  (defun idiom-top (body formals no-rename)
@@ -574,7 +573,7 @@
 
 (defun idiom-body (body formals) (idiom-top body formals nil))
 
-; --- Size tests decided statically (T3 L4) -----------------------------------
+; --- Size tests decided statically -----------------------------------
 ;
 ; Before a recursive call of a relation the compiler tests at run time that
 ; the designated component got smaller (rec-size-check):
@@ -594,7 +593,7 @@
 ;
 ; ACL2 checks both: the test is what the measure conjecture of the call
 ; says, so the function is admitted without it only if it is a theorem
-; there. The proofs use the %SIZE lemmas at the head of the idiom output
+; there. The proofs use the %SIZE lemmas at the head of the output
 ; (fty.lisp, size-lemmas) in the ground-zero theory that the events' wrappers
 ; use for termination; the first function of such an event carries the hint.
 ;
@@ -837,7 +836,7 @@
     (cons (cons (car (car parts)) (sst-events (idiom-events (cdr (car parts)))))
           (idiom-parts (cdr parts)))))
 
-; --- Bindings that say nothing (T3 L7) ---------------------------------------
+; --- Bindings that say nothing ---------------------------------------
 ;
 ; The compiler binds a fresh variable for every intermediate value and
 ; declares all of them ignorable:
@@ -1137,7 +1136,7 @@
   (if (endp parts) nil
     (cons (cons (car (car parts)) (tidy-events (cdr (car parts)))) (tidy-parts (cdr parts)))))
 
-; --- One helper per body (T3 L3) ---------------------------------------------
+; --- One helper per body ---------------------------------------------
 ;
 ; The compiler makes a helper for every use of an iterator or of a sequence
 ; match: R/ITER12, R/MATCH30, ... Many are the same function under another

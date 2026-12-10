@@ -1,8 +1,8 @@
-; Compiler from IL expressions / patterns / premises / types to ACL2 terms
-; (plan §2.2-§2.3). Pure functions of the IL plus the mangle table.
+; Compiler from IL expressions / patterns / premises / types to ACL2 terms.
+; Pure functions of the IL plus the mangle table.
 ;
-; Generated names are represented as markers (:%W1T-SYM . "NAME") and turned
-; into W1T symbols only at print time (emit.lisp), once the W1T package --
+; Generated names are represented as markers (:%GEN-SYM . "NAME") and turned
+; into symbols only at print time (emit.lisp), once the output package --
 ; whose imports depend on the set of generated names -- has been defined.
 ;
 ; Compilation context CX is an alist:
@@ -31,8 +31,8 @@
                       (cx-get :errs cx))
           cx))
 
-(defun gsym (name) (cons :%w1t-sym name))
-(defun gsym-p (x) (and (consp x) (eq (car x) :%w1t-sym)))
+(defun gsym (name) (cons :%gen-sym name))
+(defun gsym-p (x) (and (consp x) (eq (car x) :%gen-sym)))
 
 (defun nat-str (n) (coerce (explode-atom n 10) 'string))
 
@@ -222,7 +222,7 @@
 
 ;; Size of the designated decreasing component (config :decreasing) of an
 ;; argument list for relation REL, or 0. The pair is ("Rel" . k), input k,
-;; or ("Rel" k i ...), element i ... of input k (wasm3 M3: ("Step" 0 2),
+;; or ("Rel" k i ...), element i ... of input k (("Step" 0 2),
 ;; the instructions of the configuration (:|%;%| state instrs), so the
 ;; check does not traverse the store).
 (defun nth-path (path term)
@@ -257,7 +257,7 @@
                                   (list (quote let) (list (list r (list (quote let) (list (list kv k))
                                                                         (ignorable-decl (list kv)) rest)))
                                         (ignorable-decl (list r))
-                                        ;; :collect (enumeration variants, wasm3 M5):
+                                        ;; :collect (enumeration variants):
                                         ;; every value's results, else the first
                                         (if (cx-get :collect cx)
                                             (list (quote append) r next)
@@ -273,7 +273,7 @@
                                                  (list (gsym "%OM3") (dec-size (cx-get :cur-rel cx) rf cx)
                                                        (list (gsym "%SIZE") (cons (quote list) rf))
                                                        ;; 1+: a relation called from here has the
-                                                       ;; last component 1 (D4 (a) rule functions)
+                                                       ;; last component 1 (the rule functions)
                                                        (list (quote 1+) fin))
                                                fin)
                                              body)))
@@ -316,14 +316,14 @@
         ((gsym-p term) term)
         (t (cons (hole-subst (car term) hole val) (hole-subst (cdr term) hole val)))))
 
-(defconst *hole* (cons :%w1t-sym "%HOLE"))
+(defconst *hole* (cons :%gen-sym "%HOLE"))
 
-; --- Record types of expressions (style :idiom, T3 S4) --------------------
+; --- Record types of expressions --------------------
 ;
 ; The IL's expressions carry no types. A field read (dot e F) gets its record
 ; type from: a variable's binder (exp "C" (var "context")) in the current rule
 ; or clause (cx :var-types), a def's result type (cx :def-results), or the
-; type of the field e reads. With the style :idiom such a read compiles to
+; type of the field e reads. Such a read compiles to
 ; (:%REC-ACCESS id kw e); il2acl2/fty.lisp (fty-idiom) turns it into the
 ; FTY accessor (CONTEXT->LOCALS e), or back into (%GET-FIELD e kw) when the
 ; record has no FTY type.
@@ -342,7 +342,7 @@
          (acons (second (car ps)) (typ-var-id (third (car ps))) (var-types-of (cdr ps))))
         (t (var-types-of (cdr ps)))))
 
-; --- Formal types of helpers (style :idiom, T3 S3d) -----------------------
+; --- Formal types of helpers -----------------------
 ;
 ; cx :var-ftypes maps each variable of the current rule or clause to the IL
 ; type of its binder, (exp "tv*" (iter (var "typevar") list)), and inside an
@@ -956,7 +956,7 @@
     ((and (nodep p "PROJ" 2) (nodep (second p) "UNCASE" 2) (atom-free-p (third (second p)))
           (= (length (third (second p))) 1) (eql (third p) 0))
      ;; (proj (uncase x "%") 0) on an elided newtype is x itself, as in cexp
-     ;; (wasm3 prep P4: 2.0 Binstr/vector-const solves $ibytes_(128, b') = b)
+     ;; (Binstr/vector-const solves $ibytes_(128, b') = b)
      (cpat (second (second p)) s env cx))
     ((nodep p "CVT" 3)
      (mv-let (s pre cx) (scrutinee s cx)
@@ -1029,7 +1029,7 @@
                        env cx)))))
             (t
              ;; Neither side has a known length: search the split point
-             ;; (plan §2.5). Everything after this step runs inside the
+             ;;. Everything after this step runs inside the
              ;; search, so a later failure tries the next split.
              (mv-let (kname cx) (cx-fresh "%T" cx)
                (let ((kv (gsym kname)))
@@ -1077,7 +1077,7 @@
      ;; f(a.., x) = s with x unbound: x := f^-1(a.., s), then check f(a.., x) = s
      ;; (inverse pairs come from SpecTec hint(inverse), via the config)
      ;; The unknown is the last argument, or else the only argument with
-     ;; unbound variables (wasm3 M3: $concatn_(zbytes(zt, c)^n, k) = s,
+     ;; unbound variables ($concatn_(zbytes(zt, c)^n, k) = s,
      ;; solved by $inv_concatn_(k, s)); the inverse takes the other
      ;; arguments in order, then s.
      (let* ((args (exp-args (cddr p)))
@@ -1090,7 +1090,7 @@
              (let* ((tv (gsym tname)) (ov (gsym oname))
                     (call (cons (gsym (or (tbl-name :def g cx) (concatenate (quote string) "$" (base-name g nil))))
                                 (append others (list s))))
-                    ;; a partial inverse (result type X?, e.g. $inv_isize, wasm3 M4)
+                    ;; a partial inverse (result type X?, e.g. $inv_isize)
                     ;; returns an option: x is its element, if there is one
                     (binds (if (member-equal g (cx-get :opt-defs cx))
                                (list (list* :bind ov call) (list :test (list 'consp ov))
@@ -1221,8 +1221,8 @@
  ;; Config split strategy :redex for  A* ++ B ++ C  (Step/ctxt-instrs):
  ;; p = length of the longest prefix of s whose elements match A's element
  ;; pattern; B must end at position p (the first element that is not an A),
- ;; and A's length is searched from p down to 0. Plan §2.5; completeness
- ;; w.r.t. the generic search is a T8 proof obligation.
+ ;; and A's length is searched from p down to 0. Completeness
+ ;; w.r.t. the generic search is an open proof obligation (trust.md).
  (defun cpat-redex (p s pre env cx)
    (let* ((a (second p)) (b (second (third p))) (c (third (third p)))
           (sv (gsym "%S")))
@@ -1263,7 +1263,7 @@
 
  ;; Elements of a fixed-length sequence are independent positions, so an
  ;; element that cannot be matched yet (e.g. CONST $lunpack(Lnn) c_1 before
- ;; VSPLAT (Lnn X M) binds Lnn; G9, wasm3 prep P4) is retried once after the
+ ;; VSPLAT (Lnn X M) binds Lnn) is retried once after the
  ;; others. When every element matches in order, nothing changes.
  (defun cpat-elems (ps i s env cx)
    (mv-let (steps env dfr cx) (cpat-elems-1 ps i s env cx)
@@ -1303,9 +1303,9 @@
 (defun split-last (comps)
   ;; :split mode: last component (case m (tup a b)) -> (mv a b), else (mv nil nil).
   ;; With more parts, (case m (tup a b c ..)) -> (mv a (tup b c ..)): the first
-  ;; part is the input and the others are the outputs (wasm3 M6: the 3.0
+  ;; part is the input and the others are the outputs (the 3.0
   ;; instruction type t_1* ->_(x*) t_2*, whose output variant must take the
-  ;; input stack t_1* as WASM 1.0's does).
+  ;; input stack t_1*).
   (let ((l (car (last comps))))
     (cond ((not (and (nodep l "CASE" 2) (is (third l) "TUP") (true-listp (third l)))) (mv nil nil))
           ((= (len (cdr (third l))) 2) (mv (second (third l)) (third (third l))))
@@ -1326,7 +1326,7 @@
 ;; Before a premise call to a relation of the current recursive group: the
 ;; check that (size of the decreasing component, size of all inputs) of the
 ;; callee is lexicographically smaller than the caller's. Derivations never
-;; need a subgoal that is not smaller in this order for WASM 1.0 (Step:
+;; need a subgoal that is not smaller in this order (Step:
 ;; subterms; typing: shorter instruction lists, or equal ones with a smaller
 ;; stack), so the check only removes cycles; it makes termination syntactic.
 (defun rec-size-check (rel ts cx)
@@ -1380,7 +1380,7 @@
                       s1)
               env cx))))))
 
-;; Witness choices (mode table, wasm3 M5). A premise that takes a value from
+;; Witness choices. A premise that takes a value from
 ;; the output variant R/SPLIT of a relation uses ONE witness: the first one
 ;; that variant computes. If the variant drops rules (their output is not
 ;; computable from the inputs), a derivation through a dropped rule is never
@@ -1394,7 +1394,7 @@
   (and (member-equal rel (cx-get :split-partial cx))
        (not (member-equal rel (cx-get :witness-ok cx)))))
 
-;; Output variants on demand (mode table, wasm3 M5). A mode is a set of output
+;; Output variants on demand. A mode is a set of output
 ;; positions: (:out i j ...), the indices of the components the relation
 ;; computes; the others are inputs. R/OUT<i><j>.. (inputs) returns (list out)
 ;; for one output and (list (list out_i out_j ..)) for several, or nil (the
@@ -1423,7 +1423,7 @@
 
 (defun out-mode-p (mode) (and (consp mode) (eq (car mode) :out)))
 
-;; Mode (:given "v" ...) (wasm3 M7): as :fun, with the named rule variables
+;; Mode (:given "v" ...): as :fun, with the named rule variables
 ;; as extra inputs after the relation's own. For a rule whose premises
 ;; depend on each other through a value they build together (Module_ok's
 ;; context C): hand-written code proposes the value, and the generated rule,
@@ -1474,7 +1474,7 @@
             (cx-err what pr
                     (cx-put :demands (add-to-set-equal key (cx-get :demands cx)) cx)))))))
 
-;; Enumeration variants (wasm3 M5, notes M5-mode-table "refined"): R/ENUM<i>
+;; Enumeration variants: R/ENUM<i>
 ;; (inputs) is the list of every output i that some rule of R gives for the
 ;; inputs. A premise of a relation of the current rec group, with only its
 ;; last component unbound and at least three components (C |- a <: b; a
@@ -1533,8 +1533,8 @@
 ;; rules that call R: yes if one of them writes the last component as
 ;; c(a, rest) with variables in rest (Instrs_ok/seq: t_1* ->_(x_1*) t_2*);
 ;; else no if one passes a single term (Ref_ok/sub: rt'). Otherwise, as for
-;; a relation that never calls itself: by its first rule's conclusion (the WASM 1.0 criterion, which was used for every
-;; relation and gave Ref_ok a variant with the wrong arity in 3.0).
+;; a relation that never calls itself: by its first rule's conclusion (used for every
+;; relation, that criterion gives Ref_ok a variant with the wrong arity).
 (defun self-premises (x id)
   ;; the premises (rule id ...) anywhere in IL term x
   (cond ((atom x) nil)
@@ -1627,7 +1627,7 @@
               (let ((tv (gsym tname))
                     ;; a :fun relation called with a known output, which the
                     ;; premise compares with its first result: listed for the
-                    ;; probe (hand-over item 4 of notes M5-mode-table)
+                    ;; check under "Functional :fun relations" below
                     (cx (if (has-unbound out env) cx
                           (cx-put :fun-bound (add-to-set-equal rel (cx-get :fun-bound cx)) cx))))
                 (mv-let (s1 env cx) (cpat out (list (quote car) tv) env cx)
@@ -1635,7 +1635,7 @@
                               (list (list* :bind tv (cons fn ts)) (list :test tv)) s1)
                       env cx))))))))
      ((eq (car mode) :fun2)
-      ;; declared two-output mode (G2): R(inputs) = (list (list out1 out2))
+      ;; declared two-output mode: R(inputs) = (list (list out1 out2))
       (let* ((k (- (len comps) 2)) (ins (take k comps)) (outs (nthcdr k comps)))
         (if (has-unbound (cons (quote list) ins) env)
             (crule-premise-demand pr rel comps "relation inputs unbound" env cx)
@@ -1665,7 +1665,7 @@
       (mv-let (rest cx) (deferred-tests (cdr dfr) env cx)
         (mv (cons (list :test (list 'equal (cdr (car dfr)) e)) rest) cx)))))
 
-;; G8 (wasm3 prep P4): a premise `if v < |l|` whose v is bound by nothing
+;; A premise `if v < |l|` whose v is bound by nothing
 ;; else and whose l is bound. In :check mode the rule then says "there is a
 ;; v below |l| for which the other premises hold" (Deftype_sub/super,
 ;; Heaptype_sub/rec-sub). Index of such a premise, or nil.
@@ -1695,7 +1695,7 @@
 
 (defun dfr-fvs (dfr) (if (endp dfr) nil (append (fv-exp (car (car dfr))) (dfr-fvs (cdr dfr)))))
 
-;; G5 (wasm3 prep P4): the values of a type that is a variant of nullary
+;; The values of a type that is a variant of nullary
 ;; cases only (numtype, vectype, ...), as encoded values; nil otherwise
 (defun nullary-cases (cs)
   (cond ((endp cs) nil)
@@ -1762,7 +1762,7 @@
   (cond
    ((atom-is pr "ELSE") (mv nil env cx))
    ((and (nodep pr "IF" 1) (nodep (second pr) "BIN" 4) (atom-is (second (second pr)) "AND"))
-    ;; if a /\ b  ==  if a; if b  (lets either conjunct bind, plan §2.5)
+    ;; if a /\ b  ==  if a; if b  (lets either conjunct bind)
     (cprems (list (list (quote if) (fourth (second pr))) (list (quote if) (fifth (second pr))))
             env cx))
    ((nodep pr "IF" 1)
@@ -1779,7 +1779,7 @@
               (cond
                ((and (not (and (subsetp-equal new1 new2) (subsetp-equal new2 new1)))
                      (local-to (union-equal new1 new2) e cx))
-                ;; G5 (wasm3 prep P4): the branches bind different variables that
+                ;; the branches bind different variables that
                 ;; occur nowhere else in the rule, so the disjunction is a test
                 (mv (list (list :test (list (quote or) (build-steps s1 t) (build-steps s2 t)))) env cx))
                ((not (and (subsetp-equal new1 new2) (subsetp-equal new2 new1)))
@@ -1802,14 +1802,14 @@
                     env cx))))))
        ((and (nodep e "CMP" 4) (atom-is (second e) "EQ")
              (has-unbound (fourth e) env) (not (has-unbound (fifth e) env)))
-        ;; x = e with x unbound: a binding (mode analysis, plan §2.5)
+        ;; x = e with x unbound: a binding (mode analysis)
         (mv-let (v cx) (cexp (fifth e) env cx) (cpat (fourth e) v env cx)))
        ((and (nodep e "CMP" 4) (atom-is (second e) "EQ")
              (has-unbound (fifth e) env) (not (has-unbound (fourth e) env)))
         (mv-let (v cx) (cexp (fourth e) env cx) (cpat (fifth e) v env cx)))
        ((and (nodep e "CMP" 4) (atom-is (second e) "EQ") (not (has-unbound e env))
              (or (varfree-opt-p (fifth e)) (varfree-opt-p (fourth e))))
-        ;; an equality with a variable-free option e? on one side (wasm3 M7:
+        ;; an equality with a variable-free option e? on one side (
         ;; Instr_ok/br_on_non_null, C.LABELS[l] = t* (REF NULL? ht)): as an
         ;; expression e? would always give e, so that side is a pattern
         ;; matched against the other, where e? matches nothing or e
@@ -1822,7 +1822,7 @@
    ((nodep pr "LET" 2)
     (mv-let (v cx) (cexp (third pr) env cx) (cpat (second pr) v env cx)))
    ((and (is pr "ITER") (true-listp pr) (= (len pr) 3) (is (third pr) "LISTN") (true-listp (third pr)))
-    ;; G3 (wasm3 prep P4): prem^(k<n) with no list domain, only a count n
+    ;; prem^(k<n) with no list domain, only a count n
     ;; (and possibly a counter k): holds iff prem holds for k = 0 .. n-1.
     ;; An aux function loops over k; the inner premise may not bind variables.
     (let* ((inner (second pr)) (n-e (second (third pr)))
@@ -1854,13 +1854,13 @@
    ((and (is pr "ITER") (true-listp pr) (>= (len pr) 4))
     ;; prem*{x <- xs, ...} / prem?{...}. Doms whose list is unbound are
     ;; outputs; they are only supported for ? iteration, where each output is
-    ;; bound by the inner premise (mode analysis, plan §2.5).
+    ;; bound by the inner premise (mode analysis).
     (let* ((inner (second pr)) (it (third pr)) (doms (cdddr pr))
            (ins (doms-bound doms env t)) (outs (doms-bound doms env nil))
            (in-names (dom-names ins)))
       (cond
        ((and (endp ins) (consp outs) (is it "LISTN") (true-listp it) (not (has-unbound (second it) env)))
-        ;; G4 (wasm3 prep P4): a counted iteration whose domains are all
+        ;; a counted iteration whose domains are all
         ;; outputs, e.g. (if $ibytes_(K, j) = ...)^(k<M) binding j*: loop over
         ;; k = 0 .. n-1, run the inner premise with k bound, and collect the
         ;; outputs of each iteration into the output lists.
@@ -1992,7 +1992,7 @@
     (let* ((k (or (first-ready prs 0 env cx nil) (first-ready prs 0 env cx t)))
            (jc (and (null k) (cx-get :collect cx) (exists-index-prem prs 0 env))))
      (if jc
-         ;; enumeration variant (:collect, wasm3 M5): `if v < |l|` with v
+         ;; enumeration variant (:collect): `if v < |l|` with v
          ;; unbound is a search point over v, every value's results kept
          ;; (Heaptype_sub/rec-sub: every typeuse*[j])
          (let* ((e (second (nth jc prs))) (v (second (fourth e))) (vsym (var-sym v cx)))
@@ -2035,9 +2035,9 @@
       (demands-of (cdr prs) env (cx-put :all-demands (cx-get :all-demands cx2)
                                         (cx-put :demands (cx-get :demands cx2) cx))))))
 
-;; exists v < |l|: the other premises hold (G8, :check mode only). An aux
+;; exists v < |l|: the other premises hold (:check mode only). An aux
 ;; function loops over v; the other premises may not bind new variables.
-;; exists v in dom: all premises prs hold (G5 with a finite domain, :check
+;; exists v in dom: all premises prs hold (a finite domain, :check
 ;; mode only); prs includes the disjunction, which becomes a test once v is
 ;; bound. Deferred conclusion tests that mention v run inside the loop.
 (defun cexists-list (v dom prs env cx)
@@ -2320,7 +2320,7 @@
 (defun stub-defun (name formals)
   (stub-defun-msg name formals "Not translated (see the stub list in the file header)."))
 
-;; --- Formal types (style :idiom, T3 S3c) ----------------------------------
+;; --- Formal types ----------------------------------
 ;;
 ;; cx :fn-types maps a generated function's name (string) to the IL types of
 ;; its first formals, in order (nil where unknown): a def's parameter types,
@@ -2372,7 +2372,7 @@
 
 ; (mv defun-or-nil builtin cx). Builtins (no clauses) are not emitted;
 ; BUILTIN is then (name-string . arity). A builtin whose name rt/ does not
-; define (cx :rt-names, wasm3 M0) is emitted as a stub instead and listed
+; define (cx :rt-names) is emitted as a stub instead and listed
 ; in :stubs, so the books certify and only a call of it signals an error.
 (defun cdef (x cx)
   (mv-let (ps more) (def-parts x)
@@ -2393,7 +2393,7 @@
                      (record-fn-types (list name) (param-types ps (typ-param-names ps))
                                       (cx-put :sink-binds nil cx)))))))))
 
-; --- Relations (plan §2.5) ----------------------------------------------
+; --- Relations ----------------------------------------------
 ;
 ; Mode :fun   R(inputs) = (list output) for the first rule that applies, or
 ;             nil; the last component is the output.
@@ -2406,7 +2406,7 @@
 ;             plus :split.
 ; Mode (:out i j ...)  (function R/OUT<i><j>..) the components at these
 ;             positions are outputs; made on demand (crule-premise-demand).
-; The design is in plan/wasm3-translation/notes/M5-mode-table.md.
+; Guide: README.md, "Relations".
 
 (defun rel-parts (x)
   ;; (rel id params... mixop typ rules...) -> (mv arity rules)
@@ -2444,7 +2444,7 @@
     (let* ((ins (cond ((out-mode-p mode) (drop-positions comps (cdr mode) 0))
                       ((given-mode-p mode) (butlast comps 1))
                       ((eq mode :fun) (butlast comps 1))
-                      ((eq mode :fun2) (butlast comps 2))     ; declared: two outputs (G2)
+                      ((eq mode :fun2) (butlast comps 2))     ; declared: two outputs
                       ((and (eq mode :split) sa (cx-get :split-shape cx)) (append (butlast comps 1) (list sa)))
                       ((eq mode :split) (butlast comps 1))   ; no c(a, b): output is the last component
                       (t comps)))
@@ -2466,7 +2466,7 @@
                                    ((eq mode :split) (cexp (car (last comps)) env cx))
                                    (t (mv t cx)))
               (build-steps-cx (append s1 s2 s3)
-                                  ;; demo plan W7: (%RULE "Rel/id" out), a macro
+                                  ;; (%RULE "Rel/id" out), a macro
                                   ;; of rt/prelude.lisp that expands to out
                                   (list 'list (list (gsym "%RULE") (concatenate 'string rel "/" (second r)) out))
                                   cx))))))))))
@@ -2507,12 +2507,12 @@
         (list 'let (list (list r (car cs))) (ignorable-decl (list r))
               (list 'if r r (chain-results (cdr cs))))))))
 
-; One function per rule (engine plan D4 (a), decided by the user 2026-11-15).
+; One function per rule (for the proofs in engine/).
 ; The term of each rule becomes the body of a function FN/R-<RULE-ID> with
 ; the relation's formals, and the relation calls the rule functions in the
 ; order of the rules. A lemma about one rule is then about a small function,
 ; and the measure conjecture of a recursive rule no longer has the failure
-; of every earlier rule as a hypothesis (engine notes E2: REF_OK needed
+; of every earlier rule as a hypothesis (REF_OK needed
 ; 37.9 million prover steps with the rules inline). A rule id that is empty
 ; occurs twice in the relation gets its position, FN/R<pos>-<RULE-ID>; an
 ; empty id (a relation with one unnamed rule) gives FN/R<pos>.
@@ -2565,7 +2565,7 @@
 (defun crel-1-body (x mode0 cx)
   (mv-let (n rules) (rel-parts x)
     (let* ((all (all-mode-p mode0))
-           ;; (:all i): the rules in output mode (:out i), collecting (wasm3 M5)
+           ;; (:all i): the rules in output mode (:out i), collecting
            (mode (if all (list :out (cadr mode0)) mode0))
            (cx (if all (cx-put :collect t cx) cx))
            (name (cond (all (all-variant-name (second x) (cadr mode0) cx))
@@ -2580,7 +2580,7 @@
       (cond
        ((zerop n)
         ;; arity 0 (e.g. the notation relation `relation R: ...` with the
-        ;; empty tuple): no input/output mode exists, so fail cleanly (G7)
+        ;; empty tuple): no input/output mode exists, so fail cleanly
         (mv nil (cx-err "relation with an empty tuple (arity 0)" (second x) cx)))
        ((eq mode :closure)
           (let* ((step (fn-sym :rel (closure-step x) cx))
@@ -2646,7 +2646,7 @@
 ; formals (:rel-formals). Such an aux gets the formals it uses as extra
 ; trailing parameters, and every call to it in the relation passes them
 ; (repeated until no aux uses a formal it does not have). Found by the first
-; certification of 3.0 code (COMPTYPE_SUB/MAP5, wasm3 prep P5); an aux that
+; certification of 3.0 code (COMPTYPE_SUB/MAP5); an aux that
 ; does not use them is unchanged.
 (defun gsym-occurs (s x)
   (cond ((gsym-p x) (equal x s))
@@ -2710,7 +2710,7 @@
 
 (defun rel-members (x) (if (is x "REC") (cdr x) (list x)))
 
-; Declared modes (wasm3 prep P4, W1 first step): config (:modes ... :pairs
+; Declared modes: config (:modes ... :pairs
 ; (("Rel" . :check) ...)) fixes the mode of a relation in every attempt; the
 ; attempts of crel-form-1 then vary only the undeclared members. A counted,
 ; reviewed exception like any config entry; the inference stays as it was.
@@ -2728,7 +2728,7 @@
 
 (defun mode-of (id cx) (cdr (cdr (assoc-equal id (cx-get :modes cx)))))
 
-; A member of a rec group with a config :rel-override (wasm3 M6): its
+; A member of a rec group with a config :rel-override: its
 ; hand-written defuns replace the compiled ones, with the translator-package
 ; symbols as generated names (so that the clique step puts them in the
 ; group's mutual recursion like generated functions); its mode is the
@@ -2830,7 +2830,7 @@
         ((and (is x "RULE") (stringp (second x)) (eq (mode-of (second x) cx) :multi)) t)
         (t (or (calls-multi (car x) cx) (calls-multi (cdr x) cx)))))
 
-; --- Per-rule stubs (wasm3 prep P1) -----------------------------------
+; --- Per-rule stubs -----------------------------------
 ;
 ; When no mode compiles every rule of a relation group, the attempt with the
 ; fewest failing rules wins: its failing rules are dropped (:drop-rules) and
@@ -2937,7 +2937,7 @@
   ;; cx without the recorded formal types (:fn-types) of the helpers among
   ;; the defuns DS: these defuns are from an earlier attempt than cx, and a
   ;; later attempt records its own helpers under the same names (F/ITER3),
-  ;; with other formals. Such a helper gets no guard (T3 S3d cross-check).
+  ;; with other formals. Such a helper gets no guard (see fty.lisp, "Cross-check of the helpers' guards").
   (cond ((endp ds) cx)
         ((and (consp (car ds)) (eq (car (car ds)) 'defun) (gsym-p (second (car ds)))
               (member-equal (cdr (second (car ds))) (cx-get :helper-fns cx)))
@@ -2978,7 +2978,7 @@
           ;; ds is the first attempt's, cx the last one's
           (mv ds (drop-helper-types ds (cx-put :stubs (append (cx-get :stubs cx) names) cx))))))))
 
-; Mode table, inference per relation (wasm3 M5): the :check attempt is a
+; Mode table, inference per relation: the :check attempt is a
 ; fixpoint. Members that fail in :fun are demoted to :check and the group is
 ; compiled again; a member that compiled in :fun only because it took an
 ; output from a member that is now :check fails in turn and is demoted too.
@@ -3026,7 +3026,7 @@
           ;; (e.g. Expr_ok -> Instrs_ok) is also compiled :multi, so callers
           ;; that know its output (Func_ok knows t_2?) use the check variant,
           ;; which keeps the rules the output variant drops (return, br, ...).
-          ;; Not for the step relation of a closure (wasm3 M3): once
+          ;; Not for the step relation of a closure: once
           ;; Step_read compiles in full it is :multi (it calls Ref_ok), and
           ;; Step would follow; its split variant reads c(a, b) = z'; instr'*
           ;; as input z' and output instr'*, and Steps needs Step(input).
@@ -3057,7 +3057,7 @@
                                         (cons (new-errs (cx-get :errs cx) errs0) modes3))
                                   cx)))))))))))
 
-; --- Grammars (plan §2.6): binary-format parsers -----------------------
+; --- Grammars: binary-format parsers -----------------------
 ;
 ; A grammar G becomes GRAM/G(%S, params...) returning (list value rest) or
 ; nil: productions in order (PEG-style ordered choice), greedy iteration
@@ -3189,7 +3189,7 @@
            (mv-let (tname cx) (cx-fresh "%T" cx)
              (let ((tv (gsym tname)))
                ;; progress check (always true): rest is no longer than the input,
-               ;; which makes parser termination syntactic (T8)
+               ;; which makes parser termination syntactic
                (mv (list (list* :bind tv (list* (fn-sym :gram id cx) pos as))
                          (list :test tv)
                          (list :test (list (quote <=) (list (quote len) (list (quote cadr) tv))
@@ -3328,7 +3328,7 @@
 
  ;; :prod-total (set by the caller) is the number of productions of the
  ;; grammar, so (car prods) is production number total+1-len(prods); cprod
- ;; reads it as :prod-k for its rule tag (demo plan W7)
+ ;; reads it as :prod-k for its rule tag
  (defun cprods (prods pos env cx)
    (if (endp prods) (mv nil cx)
      (let ((total (nfix (cx-get :prod-total cx))))
@@ -3350,7 +3350,7 @@
              (mv-let (s2 env cx) (cprems prems env cx)
                (mv-let (r cx) (cexp e env cx)
                  (mv (build-steps (append s1 (list (list* :bind pv p1)) s2)
-                                  ;; demo plan W7: (%RULE "Gram/#k" r)
+                                  ;; (%RULE "Gram/#k" r)
                                   (list 'list (list (gsym "%RULE") tag r) pv))
                      cx)))))))))
  )
@@ -3437,7 +3437,7 @@
       (mv-let (d2 b2 cx) (cmembers (cdr xs) cx)
         (mv (append d1 d2) (append b1 b2) cx)))))
 
-; Fuel groups (wasm3 M5; config (:fuel ... :rels ("R" ...)): a rec group
+; Fuel groups (config (:fuel ... :rels ("R" ...)): a rec group
 ; with a listed member). The generated size check before a recursive premise
 ; (rec-size-check) assumes every subgoal is smaller than its goal. In the
 ; 3.0 type group that is false: Valtype_sub/ref hands the same arguments to
@@ -3473,7 +3473,7 @@
                (fuel-entries (cdr ds) names)))
         (t (fuel-entries (cdr ds) names))))
 
-; Only the functions that use the fuel take it (wasm3 M0: ACL2 rejects an
+; Only the functions that use the fuel take it (ACL2 rejects an
 ; irrelevant formal, e.g. SUBTYPE_OK2/ALL1, an aux that calls only itself
 ; and a builtin): those whose body mentions %FUEL (the relation functions)
 ; and, to a fixpoint, those that call one of them.
@@ -3511,13 +3511,13 @@
     (append ds entries)))
 
 ; (mv events builtins skipped cx)
-; --- Enumeration variants made on demand inside a group (wasm3 M5) --------
+; --- Enumeration variants made on demand inside a group --------
 ; A group compiles; if a premise demanded R/ALL<i> (crule-premise-enum), the
 ; demanded variants are compiled in the group's context until no new one is
 ; demanded, then the group again with them available, then the variants.
 ; A rule that does not compile in a variant is dropped from it (listed in
 ; :all-dropped for the header): the enumeration is then incomplete, which
-; the header and the notes argue for each such rule.
+; the generated header lists for review, for each such rule.
 (defun member-form (rel xs)
   (cond ((endp xs) nil) ((equal (second (car xs)) rel) (car xs)) (t (member-form rel (cdr xs)))))
 
@@ -3549,7 +3549,7 @@
 (defun variants-compile (kind keys allk xs cx)
   ;; (mv defuns cx): each variant without the rules that do not compile in it;
   ;; KIND :all (R/ENUM<i>) or :out (kept output variant R/OUT<i>, config
-  ;; :keep-variant, wasm3 M6)
+  ;; :keep-variant)
   (if (endp keys) (mv nil cx)
     (let* ((x (member-form (car (car keys)) xs)) (mode (list kind (cdr (car keys))))
            (errs0 (cx-get :errs cx)) (drop0 (cx-get :drop-rules cx))
@@ -3587,7 +3587,7 @@
               (mv-let (vds cx3) (variants-compile :all keys keys (rel-members x) cx2)
                 (mv (append ds2 vds) (cx-put :all-variants (append keys (cx-get :all-variants cx3)) cx3))))))
         (mv-let (ds cx)
-          ;; kept output variants of members (config :keep-variant, wasm3 M6)
+          ;; kept output variants of members (config :keep-variant)
           (let ((keys (keep-keys (cx-get :keep-variants cx) ids)))
             (if (null keys) (mv ds cx)
               (let ((d0 (cx-get :all-dropped cx)))
@@ -3695,9 +3695,9 @@
     (cons (cdr (all-variant-name (car (car keys)) (cdr (car keys)) cx)) (enum-names (cdr keys) cx))))
 
 (defun override-events (ds)
-  (if (endp ds) nil (cons (cons :%w1t-override (car ds)) (override-events (cdr ds)))))
+  (if (endp ds) nil (cons (cons :%gen-override (car ds)) (override-events (cdr ds)))))
 
-; --- Measures for cliques (engine plan E2) ------------------------------
+; --- Measures for cliques ------------------------------
 ; A generated defun is (defun name formals (declare (ignorable ...))
 ; [(declare (xargs :measure m))] body).
 (defun defun-measure (d)
@@ -3844,7 +3844,7 @@
   (cond ((endp ds) nil)
         ((and (consp (car ds)) (eq (car (car ds)) 'defun) (equal (defun-name (car ds)) name))
          (append (override-events (cadr (member :lemmas tm)))
-                 (cons (set-defun-measure (car ds) (cons :%w1t-override (cadr (member :measure tm))))
+                 (cons (set-defun-measure (car ds) (cons :%gen-override (cadr (member :measure tm))))
                        (cdr ds))))
         (t (cons (car ds) (termination-apply (cdr ds) name tm)))))
 
@@ -3874,7 +3874,7 @@
            ;; multi-mode relations also have an R/SPLIT variant
            (mains1 (append mains0 (suffix-all mains0 "/SPLIT")))
            ;; fuel groups: the recursion goes through the R/%F functions; and
-           ;; the enumeration variants R/ENUM<i> of the group (wasm3 M5)
+           ;; the enumeration variants R/ENUM<i> of the group
            (mains (append mains1 (suffix-all mains1 "/%F") (enum-names (cx-get :all-variants cx) cx)
                          (cx-get :kept-names cx)))
            (in (reaching ds (intersection-equal mains (strip-defun-names ds)) (1+ (len ds))))
@@ -3898,7 +3898,7 @@
              nil nil
              (cx-put :modes (put-assoc-equal (second x) (cons :fun :fun) (cx-get :modes cx)) cx)))
         ((and (is x "REL") (assoc-equal (second x) (cx-get :given-entries cx)))
-         ;; config :given-entry (wasm3 M7): the relation compiled in mode
+         ;; config :given-entry: the relation compiled in mode
          ;; (:given "v" ...) to R/W, which checks every premise with the
          ;; named variables as inputs, then the hand-written entry R that
          ;; proposes them; callers see R with its :fun interface
@@ -3987,7 +3987,7 @@
       (mv-let (e2 b2 s2 cx) (cforms (cdr xs) cx)
         (mv (append e1 e2) (append b1 b2) (append s1 s2) cx)))))
 
-; --- Functional :fun relations (hand-over item 4, notes M5-mode-table) ----
+; --- Functional :fun relations ----
 ; A :fun relation returns its first result. A premise that passes it a known
 ; output and compares (cx :fun-bound) relies on there being only one. A
 ; cheap sufficient check: one rule, or every two rules have an input

@@ -9,9 +9,8 @@
 #             constructor ("CONST", "IF", "LABEL_"; the IL's mixop up to its
 #             first %), a lowercase one an included type (`| ref`).
 # `| ...` (a fragment placeholder) is skipped. The flake writes it next to the
-# IL (il/wasm-<v>.fragments.lsp; 2.0 and later): with the style :idiom,
-# il2acl2 makes the families of a split variant from it (plan/wasm3-
-# translation-refactor T1, T3), as the prototype translate/idiom/fty/gen did.
+# IL (il/wasm-<v>.fragments.lsp; for 3.0): il2acl2
+# makes the families of a split variant from it (fty.lisp, "Split").
 # Usage: sh spec-fragments.sh specification/wasm-3.0/*.spectec
 echo "("
 for f in "$@"; do

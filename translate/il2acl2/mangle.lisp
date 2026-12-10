@@ -1,4 +1,4 @@
-; Name mangling: SpecTec identifiers -> ACL2 symbol names (plan §2.1).
+; Name mangling: SpecTec identifiers -> ACL2 symbol names.
 ;
 ; The mapping is a fixed, injective function of the identifier and of the set
 ; of identifiers in the same namespace (only to resolve case-folding
@@ -221,7 +221,7 @@
 ; Returns (mv collisions renamed atom-collisions):
 ;   collisions      : function or variable names that are NOT unique (must be nil)
 ;   renamed         : ids that got a ^ suffix (informational, emitted as a table)
-;   atom-collisions : distinct mixops sharing a tag (checked per variant in T2)
+;   atom-collisions : distinct mixops sharing a tag (checked per variant by the compiler)
 (defun mangle-report (table)
   (mv (append (dup-values (function-names table) nil)
               (dup-values (cdr (assoc :var table)) nil))

@@ -1,4 +1,4 @@
-; Write config/wasm-3.0-admit.lsp from the certified idiom output generated
+; Write config/wasm-3.0-admit.lsp from the certified output generated
 ; with the attempts (`make admit`, from translate/): for each event, the
 ; alternative that succeeded (table WASM-ADMIT, rt/builtins-3.0.lisp) and
 ; whether its guards were verified by %TRY-GUARDS-T (WASM-ADMIT-GUARDS).

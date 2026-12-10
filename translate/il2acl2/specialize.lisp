@@ -1,4 +1,4 @@
-; Specialization of function-valued arguments (wasm3 prep P4, gap G1).
+; Specialization of function-valued arguments.
 ;
 ; A def with `def` parameters (3.0: $ivunop_(shape, def $f_(N, iN) : iN,
 ; vec_) and 15 more) is called only with constant function names
@@ -13,7 +13,7 @@
 ;    everything f calls already exist), its own needs before it;
 ;  - the unspecialized f is dropped: it cannot be compiled (it would call an
 ;    unknown function). Defs inside REC groups are left alone.
-; Without such defs (WASM 1.0) the forms are returned unchanged.
+; Without such defs the forms are returned unchanged.
 (in-package "IL2ACL2")
 (include-book "schema")
 (program)

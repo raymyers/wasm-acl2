@@ -1,4 +1,4 @@
-; il2acl2: SpecTec IL -> ACL2 translator (plan/wasm1-translation).
+; il2acl2: SpecTec IL -> ACL2 translator (guide: README.md).
 (in-package "IL2ACL2")
 (include-book "mangle")
 (program)
@@ -11,7 +11,7 @@
       (mv-let (defs hints) (split-hints forms)
         (mv nil defs hints state)))))
 
-; Read FILENAME and run the T1 checks. Returns (mv erp summary state), where
+; Read FILENAME and run the checks. Returns (mv erp summary state), where
 ; erp is non-nil iff the IL fails the schema / dependency-order check (hint
 ; forms included) or the mangling is not injective. :forms counts the
 ; definitions only; :hints the hint forms.

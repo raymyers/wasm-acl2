@@ -1,8 +1,8 @@
-; Hand-written runtime support for the generated W1T semantics (plan §3).
+; Hand-written runtime support for the generated semantics.
 ; Names start with % so they can never clash with generated names.
 ;
 ; Records are encoded (:%REC (:FIELD . value) ...) with fields in declaration
-; order (plan §2.2).
+; order.
 (in-package "WRT")
 
 (defun %get-field (r k)

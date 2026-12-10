@@ -1,6 +1,6 @@
 ; IL S-expression schema, mirroring spectec/src/backend-ast/print.ml at the
 ; pinned SpecTec rev. Any form this does not recognize is an error, so a
-; SpecTec upgrade that changes the IL fails loudly here (plan §T1).
+; SpecTec upgrade that changes the IL fails loudly here.
 ;
 ; The walkers thread an accumulator ACC of entries:
 ;   (:err CTX WHAT X)   schema violation (CTX = enclosing top-level id)
@@ -39,7 +39,7 @@
   (cond ((nodep x "NAT" 1) (natp (second x)))
         ((nodep x "INT" 1) (integerp (second x)))
         ((nodep x "RAT" 1) (rationalp (second x)))
-        (t nil)))  ; (real r) cannot be read by ACL2; none occur in WASM 1.0
+        (t nil)))  ; (real r) cannot be read by ACL2; none occur in the spec
 
 ; Grammar literal: (num 0xNN) reads as a symbol named "0XNN". Binary
 ; grammars use bytes (two digits); text grammars (WASM 3.0 `6.*`) use
@@ -477,7 +477,7 @@
              (count-heads (cdr forms)
                           (put-assoc-equal h (1+ (or (cdr (assoc-equal h acc)) 0)) acc))))))
 
-; --- Hint definitions (wasm3 prep P3; printed by the flake's SpecTec patch) ---
+; --- Hint definitions (printed by the flake's SpecTec patch) ---
 ;
 ; (hint <kind> "<id>" ["<rule id>"] (<name> "<EL expression text>") ...),
 ; kind one of typ rel def gram rule. They are split off right after reading:
